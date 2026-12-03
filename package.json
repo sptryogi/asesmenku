@@ -1,0 +1,30 @@
+{
+  "name": "asesmenku",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "tsx scripts/lib.test.mts"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0",
+    "docx": "^9.5.0",
+    "exceljs": "^4.4.0",
+    "fflate": "^0.8.2",
+    "next": "^15.5.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": { "node": ">=20.6.0" }
+}

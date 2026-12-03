@@ -1,0 +1,95 @@
+# AsesmenKu
+
+Aplikasi asesmen membaca mingguan: unggah soal (PDF) + scan jawaban murid → AI membaca tulisan (OCR, apa adanya) dan menilai (0/5/10 untuk substansi, tata bahasa, berpikir kritis) berdasarkan isi buku → hasil, rekap mingguan/akumulasi, dan unduhan folder.
+Next.js 15 · Vercel · Neon (Postgres) · DeepSeek.
+
+## Cara kerja singkat
+1. **Program** — rentang minggu bebas (mis. 3–14), tanpa jadwal.
+2. **Murid** — Excel: NIS, Nama Murid, Kelas, Level (Pemula/Madya/Mahir). Nama kolom boleh beda.
+3. **Pustaka Buku** — PDF buku (8–10 atau lebih) sebagai pengetahuan penilai.
+4. **Asesmen tiap minggu** — unggah PDF soal → unggah scan jawaban. Tidak ada file alokasi: murid dikenali dari NIS/nama di kertas, dan soal dipilih dari judul buku yang tertulis di kertas (atau PDF soal atas nama murid itu).
+5. **Hasil & Rekap** — bandingkan scan/transkrip/jawaban edit/nilai, unduh, rekap Excel/PDF.
+
+### Peran (tanpa kata sandi)
+Saat dibuka, pengguna memilih peran (bisa diganti lewat "Ganti peran"):
+- **Pemroses** — akses penuh.
+- **Pelihat** — hanya melihat progres mingguan, hasil, dan rekap; boleh mengunduh Folder Asli, Hasil Penilaian, dan rekap. Semua perubahan data ditolak server (403), bukan hanya disembunyikan.
+
+> Tanpa `OPERATOR_PIN`, peran hanyalah pemisah tampilan/izin: siapa pun yang membuka alamat bisa memilih Pemroses. Untuk pemakaian internal sudah cukup; bila ingin lebih aman isi `OPERATOR_PIN` (Pemroses lalu meminta PIN).
+
+---
+
+## Deploy step by step
+
+### 0. Siapkan
+- Akun GitHub, Vercel, dan DeepSeek ([platform.deepseek.com](https://platform.deepseek.com) → API keys → buat key).
+
+### 1. Push ke GitHub
+```bash
+unzip asesmenku.zip && cd asesmenku
+git init && git add . && git commit -m "AsesmenKu"
+git branch -M main
+git remote add origin https://github.com/<akun>/asesmenku.git   # repo baru, kosong
+git push -u origin main
+```
+
+### 2. Import ke Vercel
+Vercel → **Add New → Project** → pilih repo `asesmenku` → Framework otomatis *Next.js* → **jangan Deploy dulu** (atau boleh, nanti redeploy).
+
+### 3. Sambungkan database Neon
+Di project Vercel: **Storage → Create Database → Neon** (Marketplace) → beri nama (mis. `asesmenku-db`) → region **Singapore** → **Connect to Project** (centang Production, Preview, Development).
+Vercel otomatis mengisi `DATABASE_URL` (aplikasi juga membaca `POSTGRES_URL`).
+
+**Pakai DB Neon BukuFlow atau baru?** Dua-duanya bisa:
+- *Disarankan: database baru* (langkah di atas). Kuota gratis Neon terpisah, dan scan/teks buku disimpan di database sehingga lebih cepat penuh bila digabung.
+- *Memakai DB BukuFlow*: aman secara teknis karena semua tabel AsesmenKu berawalan `ak_` (tidak menyentuh tabel BukuFlow). Caranya: Neon console → project BukuFlow → **Connection string (pooled)** → tempel sebagai env `DATABASE_URL` di Vercel.
+
+Tabel dibuat **otomatis** saat aplikasi pertama kali dibuka; tidak perlu menjalankan SQL.
+
+### 4. Environment Variables
+Vercel → **Settings → Environment Variables**:
+| Nama | Isi | Wajib |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | key DeepSeek | ya |
+| `OPERATOR_PIN` | PIN untuk peran Pemroses | disarankan |
+| `DEEPSEEK_MODEL` | default `deepseek-flash` | tidak |
+
+### 5. Deploy / Redeploy
+**Deployments → ⋯ → Redeploy** (env baru hanya berlaku setelah deploy ulang). Buka alamat `https://<nama>.vercel.app`.
+
+### 6. Pemakaian pertama
+1. Pilih **Pemroses** → tab **Program** → buat program & rentang minggu.
+2. Tab **Murid** → unggah Excel murid.
+3. Tab **Pustaka Buku** → unggah PDF buku (lihat bagian di bawah).
+4. Tab **Asesmen** → pilih minggu → unggah PDF soal → unggah scan → tunggu bar progres.
+5. Bagikan alamat aplikasi ke pengguna lain; mereka memilih **Pelihat**.
+
+### Catatan Vercel
+- Paket Hobby cukup untuk mulai. Penilaian berjalan di latar belakang (aman bila halaman ditutup). `vercel.json` berisi cron harian sebagai jaring pengaman antrean.
+- Ukuran 1 file scan ≤ 4 MB (halaman PDF diubah otomatis ke gambar di browser).
+
+---
+
+## Memperbarui pengetahuan AI (buku) step by step
+
+AI menilai jawaban dengan **isi buku di Pustaka Buku**. Bila buku untuk judul itu belum ada, AI memakai pengetahuannya sendiri (ditandai "AI" pada hasil).
+
+1. Siapkan PDF buku **berisi teks** (bisa diblok/disalin). PDF hasil foto/scan tidak terbaca → jalankan OCR dulu (mis. Adobe/Google Drive "Open with Docs") atau pakai versi digitalnya.
+2. Beri nama file = **judul buku** (mis. `Sigmund Freud.pdf`). Awalan angka seperti `01_` dibuang otomatis. Judul tidak harus persis sama dengan judul di soal; dicocokkan dengan kemiripan (typo/judul pendek vs panjang tetap cocok).
+3. Buka **Pustaka Buku → Unggah PDF buku**; boleh pilih 10 file atau lebih sekaligus. Tunggu "N dari N buku tersimpan".
+4. Periksa daftar: kolom jumlah halaman dan karakter harus wajar. Judul bisa diubah langsung di kolom judul bila kurang pas.
+5. Kotak **"Judul soal yang belum ada teks bukunya"** menampilkan judul minggu-minggu program yang belum punya buku — lengkapi bila perlu.
+6. Menambah/memperbarui buku: unggah lagi PDF dengan judul yang sama → isinya **diganti**. Menghapus: tombol hapus pada buku.
+7. Buku baru berlaku untuk lembar yang **dinilai setelahnya**. Untuk lembar lama: buka lembar → **Simpan & nilai ulang (AI)**.
+
+Batas: ±3,6 juta karakter per buku (jauh di atas buku cerita biasa). AI hanya membaca cuplikan yang paling relevan dengan tiap soal, sehingga banyak buku tidak memperlambat penilaian.
+
+---
+
+## Pengembangan lokal
+```bash
+npm install
+cp .env.example .env.local     # isi DATABASE_URL dan DEEPSEEK_API_KEY
+npm run dev
+npm test                       # tes pustaka (parsing PDF soal, pencocokan, penilaian, dokumen, rekap)
+```

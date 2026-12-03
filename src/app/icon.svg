@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="AsesmenKu">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="0" x2="58" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef2ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#bg)"/>
+  <path d="M19 10h19l11 11v27a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4V14a4 4 0 0 1 4-4z" fill="url(#sheet)"/>
+  <path d="M38 10v7a4 4 0 0 0 4 4h7z" fill="#c7d2fe"/>
+  <rect x="21" y="26" width="17" height="3.2" rx="1.6" fill="#818cf8"/>
+  <rect x="21" y="33" width="23" height="3.2" rx="1.6" fill="#c7d2fe"/>
+  <rect x="21" y="40" width="13" height="3.2" rx="1.6" fill="#c7d2fe"/>
+  <circle cx="45" cy="45" r="12" fill="#f59e0b" stroke="#ffffff" stroke-width="3"/>
+  <path d="M39.2 45.6l4.2 4.2 7.6-8.6" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
