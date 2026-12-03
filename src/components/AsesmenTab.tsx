@@ -11,7 +11,7 @@ import { Empty, LevelBadge, Notice, WeekChips, api, del, fmtEta, post, toMsg, us
 type SoalData = { sets: { id: number; title: string; student_id: number | null; student_name: string | null; name_read: string; questions: string[]; source: string }[] };
 
 export default function AsesmenTab() {
-  const { program, role } = useApp();
+  const { program, role, go } = useApp();
   const ro = role !== "operator";
   const [studs, setStuds] = useState<{ id: number; name: string }[]>([]);
   const [week, setWeek] = useWeek(program, "asesmen-week");
@@ -214,7 +214,7 @@ export default function AsesmenTab() {
           onDrop={(e) => { e.preventDefault(); setOver(false); uploadScans([...e.dataTransfer.files]); }}
         >
           <input ref={scanFile} type="file" accept="application/pdf,.pdf,image/*" multiple hidden onChange={(e) => e.target.files && uploadScans([...e.target.files])} />
-          <button className="btn primary" disabled={!!up || !(wi?.soal)} onClick={() => scanFile.current?.click()}>{up ? `Mengunggah ${up.done}/${up.total}…` : "Pilih file scan"}</button>
+          <button className="btn primary" disabled={!!up} onClick={() => scanFile.current?.click()}>{up ? `Mengunggah ${up.done}/${up.total}…` : "Pilih file scan"}</button>
           <div className="small muted" style={{ marginTop: 6 }}>atau seret file ke sini</div>
           {up && <div className="bar" style={{ marginTop: 10 }}><i style={{ width: `${Math.round((up.done / Math.max(1, up.total)) * 100)}%` }} /></div>}
         </div>
@@ -247,7 +247,14 @@ export default function AsesmenTab() {
             </div>
             {qv.failed.map((f) => (
               <div key={f.id} style={{ marginTop: 8, fontWeight: 500 }}>
-                <div><b>{f.label || `Lembar ${f.id}`}</b>: {f.note}</div>
+                {f.note?.startsWith("TIDAK ADA DI DATA MURID") ? (
+                  <div style={{ background: "#fee2e2", border: "1px solid #dc2626", borderRadius: 10, padding: "8px 10px", color: "#7f1d1d" }}>
+                    <b>⚠ {f.label || `Lembar ${f.id}`}</b>: {f.note}
+                    <div style={{ marginTop: 6 }}><button className="btn sm primary" onClick={() => go("murid")}>Buka tab Murid → tambah murid</button></div>
+                  </div>
+                ) : (
+                  <div><b>{f.label || `Lembar ${f.id}`}</b>: {f.note}</div>
+                )}
                 <div className="row" style={{ marginTop: 4 }}>
                   <select className="input sm" style={{ maxWidth: 260 }} defaultValue="" aria-label="Pilih murid untuk lembar ini" onChange={async (e) => { if (e.target.value) { await post("/api/asesmen/queue", { program: prg.id, week: wk, action: "retry", item: f.id, student: Number(e.target.value) }); pollQueue(); } }}>
                     <option value="">Ini milik murid… (pilih)</option>

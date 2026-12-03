@@ -15,6 +15,20 @@ export const GET = guard(async (req: Request) => {
 
 /** Unggah Excel murid (multipart: program, file). Murid dengan NIS yang sama diperbarui, bukan digandakan. */
 export const POST = guard(async (req: Request) => {
+  if ((req.headers.get("content-type") ?? "").includes("application/json")) {
+    // tambah / perbarui satu murid secara manual
+    const b = (await req.json().catch(() => ({}))) as { program?: number; nis?: string; name?: string; kelas?: string; level?: string };
+    const pr = await programOr404(b.program);
+    if (!pr) return fail("Program tidak ditemukan. Buat program dulu.", 404);
+    const name = String(b.name ?? "").trim().slice(0, 120);
+    const lv = normLevel(String(b.level ?? ""));
+    if (!name) return fail("Nama murid wajib diisi.");
+    if (!lv) return fail("Level harus Pemula, Madya, atau Mahir.");
+    const nis = String(b.nis ?? "").trim().slice(0, 40) || `M${Date.now().toString(36).toUpperCase()}`;
+    const qq = await db();
+    await qq.query(`INSERT INTO ak_students (program_id, nis, name, kelas, level) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (program_id, nis) DO UPDATE SET name = EXCLUDED.name, kelas = EXCLUDED.kelas, level = EXCLUDED.level`, [pr.id, nis, name, String(b.kelas ?? "").trim().slice(0, 40), lv]);
+    return json({ ok: true, message: `Murid "${name}" disimpan.` });
+  }
   const fd = await req.formData();
   const p = await programOr404(fd.get("program"));
   if (!p) return fail("Program tidak ditemukan. Buat program dulu.", 404);

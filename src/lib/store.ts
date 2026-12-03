@@ -139,6 +139,18 @@ export async function upsertSheet(a: {
   return r[0].id as number;
 }
 
+/** Ganti soal yang dipakai pada lembar (pilihan "sesuai kertas" / "sesuai list PDF"). */
+export async function setSheetQuestions(id: number, a: { title: string; questions: string[]; ocr: Ocr }): Promise<void> {
+  const q = await db();
+  await q.query(`UPDATE ak_sheets SET title = $2, questions = $3::jsonb, ocr = $4::jsonb, updated_at = now() WHERE id = $1`, [id, a.title, JSON.stringify(a.questions), JSON.stringify(a.ocr)]);
+}
+
+export async function questionSetById(programId: number, id: number): Promise<{ id: number; title: string; questions: string[] } | null> {
+  const q = await db();
+  const r = (await q.query(`SELECT id, title, questions FROM ak_question_sets WHERE program_id = $1 AND id = $2`, [programId, id])) as { id: number; title: string; questions: string[] }[];
+  return r[0] ?? null;
+}
+
 export async function updateSheet(id: number, a: { answers: string[]; grade: GradeStored; status: "dinilai" | "perlu_cek" | "dikonfirmasi"; note?: string | null; book?: { id: number | null; source: "buku" | "ai" } }): Promise<void> {
   const q = await db();
   await q.query(`UPDATE ak_sheets SET answers = $2::jsonb, grade = $3::jsonb, score = $4, status = $5, note = COALESCE($6, note), book_id = CASE WHEN $7::boolean THEN $8 ELSE book_id END, source = CASE WHEN $7::boolean THEN $9 ELSE source END, edited_at = now(), updated_at = now() WHERE id = $1`, [id, JSON.stringify(a.answers), JSON.stringify(a.grade), a.grade.total, a.status, a.note ?? null, !!a.book, a.book?.id ?? null, a.book?.source ?? "ai"]);

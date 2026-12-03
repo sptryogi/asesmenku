@@ -95,23 +95,36 @@ export function identFromFilename(name: string): { nis: string; nama: string } {
 
 export type SetLite = { id: number; title: string; student_id: number | null };
 
+export type Resolved<T> = { set: T | null; via: "own" | "title" | null; alt: { setId: number; title: string } | null };
+
 /**
- * Soal untuk satu lembar scan (tanpa alokasi): (1) PDF atas nama murid itu (bila ada beberapa, dipilih yang judulnya cocok dengan judul di kertas),
- * (2) soal generik / milik murid lain yang judulnya mirip dengan judul yang tertulis di kertas.
+ * Soal untuk satu lembar scan (tanpa alokasi). set = null berarti "pakai soal yang tercetak di kertas".
+ *  - murid punya PDF soal sendiri dan judul di kertas sama/kosong -> PDF itu;
+ *  - judul di kertas berbeda dari PDF murid -> soal dengan judul kertas bila ada di daftar, kalau tidak soal dari kertas; PDF murid jadi pilihan alternatif (alt);
+ *  - murid tak punya PDF -> soal sejudul dengan kertas, kalau tidak ada -> soal dari kertas.
  */
-export function resolveSet<T extends SetLite>(sets: T[], studentId: number, judul: string): { set: T; via: "own" | "title" } | { set: null; via: null; warn: string } {
+export function resolveSet<T extends SetLite>(sets: T[], studentId: number, judul: string): Resolved<T> {
   const own = sets.filter((s) => s.student_id === studentId);
-  if (own.length === 1) return { set: own[0], via: "own" };
-  if (own.length > 1) {
-    const m = judul ? own.find((s) => sameTitle(s.title, judul)) : null;
-    if (m) return { set: m, via: "own" };
-  }
-  if (judul) {
+  const byTitle = () => {
+    if (!judul) return null;
     const pool = sets.filter((s) => s.student_id !== studentId);
     const generic = pool.filter((s) => s.student_id === null);
-    const hit = pickTitle(generic, (s) => s.title, judul) ?? pickTitle(pool, (s) => s.title, judul);
-    if (hit) return { set: hit, via: "title" };
-    return { set: null, via: null, warn: `Judul di kertas "${judul}" tidak cocok dengan daftar soal yang diunggah minggu ini.` };
+    return pickTitle(generic, (s) => s.title, judul) ?? pickTitle(pool, (s) => s.title, judul);
+  };
+  if (own.length) {
+    const m = judul ? own.find((s) => sameTitle(s.title, judul)) : null;
+    if (m) return { set: m, via: "own", alt: null };
+    if (!judul) return { set: own[0], via: "own", alt: null };
+    const alt = { setId: own[0].id, title: own[0].title };
+    const hit = byTitle();
+    return hit ? { set: hit, via: "title", alt } : { set: null, via: null, alt };
   }
-  return { set: null, via: null, warn: "Judul buku di kertas tidak terbaca dan murid ini tidak punya PDF soal sendiri." };
+  const hit = byTitle();
+  return hit ? { set: hit, via: "title", alt: null } : { set: null, via: null, alt: null };
+}
+
+/** Soal dari kertas -> tepat 10 butir; yang tak terbaca diberi penanda. */
+export function scanQuestions(p?: string[]): { questions: string[]; read: number } {
+  const q = Array.from({ length: 10 }, (_, i) => (p?.[i] ?? "").trim());
+  return { questions: q.map((x) => x || "(soal tidak terbaca dari kertas)"), read: q.filter(Boolean).length };
 }

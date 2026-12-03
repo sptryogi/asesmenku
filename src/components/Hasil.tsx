@@ -9,6 +9,7 @@ type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean };
 type Detail = {
   id: number; name: string; nis: string; kelas: string; level: Level; title: string; week: number; status: string; note: string | null; source: string; has_scan: boolean; edited: boolean;
   questions: string[]; ocr: string[]; answers: string[]; grade: { total: number; butir: Butir[] } | null; evaluasi: { label: string; text: string }[];
+  qsrc: "list" | "scan"; conflict: { kind: "list" | "scan"; setId?: number; title: string } | null;
 };
 type Src = "scan" | "ocr" | "edit" | "nilai" | "eval";
 const SRC: { id: Src; label: string; file: string }[] = [
@@ -285,6 +286,14 @@ function Viewer(p: {
           <button className="btn sm" onClick={p.onClose}>Tutup</button>
         </div>
       </div>
+      {d.conflict && (
+        <div style={{ padding: "0 12px 6px" }}>
+          <div className="notice warn" style={{ marginBottom: 0 }}>
+            <div>Soal dipakai: <b>{d.qsrc === "scan" ? "sesuai kertas yang sudah diisi" : "sesuai list PDF"}</b> ({d.title}). Pilihan lain: {d.conflict.kind === "list" ? "list PDF murid" : "soal pada kertas"} ({d.conflict.title}).</div>
+            {!ro && <button className="btn sm primary" style={{ marginTop: 6 }} disabled={!!busy} onClick={() => run("regrade", { use: d.conflict!.kind }, "Soal diganti dan dinilai ulang.")}>{d.conflict.kind === "list" ? "Pakai soal sesuai list PDF (kosong)" : "Tetap pakai soal sesuai kertas (yang diisi)"}</button>}
+          </div>
+        </div>
+      )}
       <div style={{ padding: "0 12px 6px" }}><span className={`pill ${d.source === "buku" ? "ok" : "warn"}`}>{d.source === "buku" ? "Acuan: teks buku di Pustaka" : "Acuan: pengetahuan AI (buku tidak ada)"}</span></div>
       {d.note && <div style={{ padding: "0 12px" }}><div className="notice warn" style={{ marginBottom: 0 }}>{d.note}</div></div>}
       {local && <div style={{ padding: "0 12px" }}><Notice m={local} onClose={() => setLocal(null)} /></div>}

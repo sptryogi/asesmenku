@@ -2,7 +2,8 @@
 import { nameScore } from "./match";
 import type { Level } from "./types";
 
-export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; perluCek: boolean; alasan: string };
+/** pertanyaan = soal cetak yang terbaca dari kertas; qsrc = asal soal yang dipakai; setId = id daftar soal PDF yang dipakai; conflict = pilihan lain (soal list PDF atau soal kertas) yang bisa dipakai pengganti. */
+export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; pertanyaan?: string[]; qsrc?: "list" | "scan"; setId?: number; conflict?: { kind: "list" | "scan"; setId?: number; title: string }; perluCek: boolean; alasan: string };
 export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean };
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
@@ -39,18 +40,39 @@ Tugasmu HANYA menyalin (transkripsi/OCR) apa yang tertulis, BUKAN menilai dan BU
 2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, kata demi kata, huruf demi huruf: pertahankan salah eja, salah tata bahasa, singkatan, dan kalimat yang tidak utuh. JANGAN memperbaiki ejaan, tata bahasa, atau isi, jangan melengkapi kalimat, jangan merapikan.
 3. DILARANG menebak. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata yang dibaca; jawaban murid bisa salah atau tidak nyambung dengan soal, dan itu harus disalin apa adanya. Baca hanya dari goresan yang terlihat. Bila sebuah kata tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin). Jangan mengarang kalimat yang terdengar masuk akal.
 4. Jawaban kosong tulis "" (string kosong). Coretan yang dicoret murid tidak disalin.
-5. Salin hanya tulisan tangan murid. ABAIKAN semua teks cetak: teks soal, judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas (mis. baris kecil berbunyi "NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:..." — JANGAN disalin ke jawaban mana pun), watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
-6. Set perlu_cek=true bila foto buram/terpotong, nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
+5. Di "jawaban" salin hanya tulisan tangan murid. Teks soal cetak JANGAN masuk ke "jawaban". ABAIKAN teks cetak lain: judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas (mis. baris kecil berbunyi "NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:..." — JANGAN disalin ke jawaban mana pun), watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
+6. Salin juga teks SOAL cetak nomor 1-10 apa adanya ke "pertanyaan" (tanpa nomor, tanpa footer, tanpa tulisan tangan murid). Bila soal tidak tercetak/terbaca, tulis "".
+7. Set perlu_cek=true bila foto buram/terpotong, nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
 
-Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" (urut soal 1..10):
-{"nis":"","nama":"","level":"","judul":"","jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
+Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" dan 10 pada "pertanyaan" (urut soal 1..10):
+{"nis":"","nama":"","level":"","judul":"","pertanyaan":["","","","","","","","","",""],"jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
 }
 
-/** Footer cetak lembar ("NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:...") bukan jawaban murid: dipotong dari jawaban. */
-const FOOTER = /(?:\bNL\s*)?\|\s*A\s*:\s*\|?\s*S\s*:[\s\S]*$|\bNL\s*\|[\s\S]*$|\bNUSALITERASI\s*\|\s*ID\s*:[\s\S]*$|\|\s*NAMA\s*:[\s\S]*?(?:TANGGAL\s*:\s*[\d-]*)?$/i;
+/**
+ * Footer cetak lembar ("NL | A:<kode> | S:<uuid> | B:NLB-.. | C:6 | W:tgl | P:1/1 NUSALITERASI | ID:.. | NAMA:.. | LEVEL:.. | BUKU:.. | TANGGAL:..") bukan jawaban/soal.
+ * Dipotong mulai dari tanda pertama yang cocok, walau OCR sedikit berbeda (spasi, "I" untuk "|", dll).
+ */
+const FOOTER_SIGNS: RegExp[] = [
+  /\bN\s?L\s*[|Il1]\s*A\s*:/i,
+  /\bNUSALITERASI\b/i,
+  /\bNLB\s*-\s*\d{4}\s*-\s*\d+/i,
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}/i,
+  /[|Il]\s*[ASBCWP]\s*:\s*[^|\s]*\s*[|Il]\s*[ASBCWP]\s*:/i,
+  /\bID\s*:\s*\d+\s*[|Il]\s*NAMA\s*:/i,
+  /\bNAMA\s*:[^|]*[|Il]\s*LEVEL\s*:/i,
+  /\bLEVEL\s*:[^|]*[|Il]\s*BUKU\s*:/i,
+  /\bBUKU\s*:[^|]*[|Il]\s*TANGGAL\s*:/i,
+  /\bTANGGAL\s*:\s*\d{4}-\d{2}-\d{2}/i,
+];
+const FOOTER_TAIL = /(?:[\s|]*(?:\bN\s?L\b|\b[ASBCWP]\s*:[^|\s]*|\bNLB\b))+[\s|]*$/i;
 export function stripFooter(t: string): { text: string; footer: string } {
-  const m = FOOTER.exec(t);
-  return m ? { text: t.slice(0, m.index).replace(/[\s|]+$/, "").trim(), footer: m[0] } : { text: t, footer: "" };
+  let at = -1;
+  for (const r of FOOTER_SIGNS) {
+    const m = r.exec(t);
+    if (m && (at < 0 || m.index < at)) at = m.index;
+  }
+  if (at < 0) return { text: t, footer: "" };
+  return { text: t.slice(0, at).replace(FOOTER_TAIL, "").replace(/[\s|]+$/, "").trim(), footer: t.slice(at) };
 }
 const fv = (f: string, k: string) => new RegExp(`${k}\\s*:\\s*([^|]*)`, "i").exec(f)?.[1]?.trim() ?? "";
 
@@ -78,7 +100,9 @@ export function parseOcr(text: string): Ocr | null {
     if (r.footer) footer = r.footer;
     return r.text.slice(0, 1500);
   });
-  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim() || fv(footer, "NAMA"), level: String(j.level ?? "").trim() || fv(footer, "LEVEL"), judul: String(j.judul ?? "").trim() || fv(footer, "BUKU"), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
+  const pq = Array.isArray(j.pertanyaan) ? j.pertanyaan : [];
+  const pertanyaan = pq.length ? Array.from({ length: 10 }, (_, i) => stripFooter(String(pq[i] ?? "").replace(/^\s*\d+\s*[.)]\s*/, "").trim()).text.slice(0, 600)) : undefined;
+  return { pertanyaan, nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim() || fv(footer, "NAMA"), level: String(j.level ?? "").trim() || fv(footer, "LEVEL"), judul: String(j.judul ?? "").trim() || fv(footer, "BUKU"), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
 }
 
 const LEVEL_RULE: Record<Level, string> = {

@@ -8,6 +8,8 @@ Next.js 15 · Vercel · Neon (Postgres) · DeepSeek.
 2. **Murid** — Excel: NIS, Nama Murid, Kelas, Level (Pemula/Madya/Mahir). Nama kolom boleh beda.
 3. **Pustaka Buku** — PDF buku (8–10 atau lebih) sebagai pengetahuan penilai.
 4. **Asesmen tiap minggu** — unggah PDF soal → unggah scan jawaban. Tidak ada file alokasi: murid dikenali dari NIS/nama di kertas, dan soal dipilih dari judul buku yang tertulis di kertas (atau PDF soal atas nama murid itu).
+   - Murid dikenali berurutan dari: nama file (mis. `Ethan - Siklus 5.pdf`), NIS/nama di kertas, lalu kemiripan per kata. Bila tidak ada di data murid, muncul peringatan merah — tambahkan di tab Murid (Excel atau "Tambah satu murid manual"), lalu "Coba lagi".
+   - Bila tidak ada list PDF untuk murid/minggu itu, soal diambil dari kertas yang sudah diisi. Bila judul di kertas berbeda dari list PDF murid, di lembar hasil ada tombol untuk memilih soal "sesuai kertas" atau "sesuai list PDF".
 5. **Hasil & Rekap** — bandingkan scan/transkrip/jawaban edit/nilai, unduh, rekap Excel/PDF.
 
 ### Peran (tanpa kata sandi)

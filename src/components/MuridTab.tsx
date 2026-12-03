@@ -12,6 +12,7 @@ export default function MuridTab() {
   const [q, setQ] = useState("");
   const [lv, setLv] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const [nw, setNw] = useState({ nis: "", name: "", kelas: "", level: "Pemula" });
 
   const load = useCallback(async () => {
     if (!program) return setRows([]);
@@ -38,6 +39,12 @@ export default function MuridTab() {
     setMsg(toMsg(r));
     if (r.ok) { await load(); await reload(); }
     if (file.current) file.current.value = "";
+  }
+
+  async function addOne() {
+    const r = await api("/api/students", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ program: program!.id, ...nw }) });
+    setMsg(toMsg(r));
+    if (r.ok) { setNw({ nis: "", name: "", kelas: "", level: nw.level }); await load(); await reload(); }
   }
 
   async function edit(s: Student, patchBody: Partial<Student>) {
@@ -68,6 +75,16 @@ export default function MuridTab() {
             }}>Hapus semua</button>
           )}
         </div>
+        <details className="fold" style={{ marginTop: 10 }}>
+          <summary>Tambah satu murid manual</summary>
+          <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); addOne(); }}>
+            <input className="input sm" placeholder="NIS (boleh kosong)" value={nw.nis} onChange={(e) => setNw({ ...nw, nis: e.target.value })} style={{ maxWidth: 140 }} aria-label="NIS" />
+            <input className="input sm" placeholder="Nama lengkap" value={nw.name} onChange={(e) => setNw({ ...nw, name: e.target.value })} style={{ maxWidth: 240 }} aria-label="Nama" />
+            <input className="input sm" placeholder="Kelas" value={nw.kelas} onChange={(e) => setNw({ ...nw, kelas: e.target.value })} style={{ maxWidth: 90 }} aria-label="Kelas" />
+            <select className="input sm" value={nw.level} onChange={(e) => setNw({ ...nw, level: e.target.value })} style={{ maxWidth: 120 }} aria-label="Level">{LEVELS.map((l) => <option key={l}>{l}</option>)}</select>
+            <button className="btn sm primary" disabled={!nw.name.trim()}>Tambah</button>
+          </form>
+        </details>
         <p className="small muted" style={{ margin: "8px 0 0" }}>Mengunggah ulang aman: murid dengan NIS yang sama diperbarui, bukan digandakan.</p>
       </div>
 

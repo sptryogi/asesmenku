@@ -94,3 +94,10 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
   ok(fileNames("Budi - Siklus 5.pdf hal.2").length === 0, "PDF multi-halaman tidak memakai nama file");
   ok(fileNames("Siti_Aisyah_Minggu5.jpg")[0] === "Siti Aisyah", "file underscore", fileNames("Siti_Aisyah_Minggu5.jpg"));
 }
+
+{
+  const ft = "NL | A:b939b3da41aae737 | S:be5d9d0d-8b43-4596-8c98-75db7cc0e53a | B:NLB-2026-0001 | C:6 | W:2026-10-19 | P:1/1 NUSALITERASI | ID:3750 | NAMA:Ahmad Barriansyah Sudrajat | LEVEL:Mahir | BUKU:Roro Jongrang | TANGGAL:2026-10-23";
+  const cases = ["Saya akan menolong " + ft, "Saya akan menolong\n" + ft, "Saya akan menolong N L | A:b939b3da41aae737 | S:be5d", "Saya akan menolong A:b939b3da41aae737 | S:be5d9d0d-8b43-4596-8c98-75db7cc0e53a | B:NLB-2026-0001", "Saya akan menolong S:be5d9d0d-8b43-4596-8c98-75db7cc0e53a | B:NLB-2026-0001 | C:6", "Saya akan menolong P:1/1 NUSALITERASI | ID:3750 | NAMA:Ahmad", "Saya akan menolong NL I A:b939b3 I S:xx"];
+  for (const c of cases) ok(stripFooter(c).text === "Saya akan menolong", "footer varian: " + c.slice(24, 60), stripFooter(c).text);
+  ok(stripFooter("Dia berkata A: baik, S: setuju").text === "Dia berkata A: baik, S: setuju", "A:/S: biasa tidak terpotong");
+}
