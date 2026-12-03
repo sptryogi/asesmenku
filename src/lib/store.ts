@@ -102,7 +102,7 @@ export type SheetFull = {
 };
 
 const BASE = `SELECT s.id, s.program_id, s.student_id, s.week, s.level, s.title, s.book_id, s.source, st.nis, st.name, st.kelas, s.questions, s.ocr, s.answers, s.grade,
-       s.score::float AS score, s.status, s.note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at
+       s.score::float AS score, s.status, (CASE WHEN s.source = 'buku' THEN btrim(regexp_replace(s.note, 'Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\\.( Judul terdekat di Pustaka:.*?bila itu bukunya\\.)?\\s*', '', 'g')) ELSE s.note END) AS note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at
   FROM ak_sheets s JOIN ak_students st ON st.id = s.student_id`;
 const rank = (l: string) => ["Pemula", "Madya", "Mahir"].indexOf(l);
 const order = (a: SheetFull, b: SheetFull) => rank(a.level) - rank(b.level) || a.nis.localeCompare(b.nis, "id", { numeric: true }) || a.id - b.id;
