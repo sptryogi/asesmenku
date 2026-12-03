@@ -1,5 +1,6 @@
 // Akses database (Neon). Semua fungsi memakai tabel berawalan ak_.
 import { db } from "./db";
+import { fold, titleScore } from "./match";
 import type { GradeStored, Key, Ocr } from "./assess";
 import type { Level, Program, Student } from "./types";
 
@@ -55,9 +56,34 @@ export async function bookBody(id: number): Promise<string | null> {
   const r = await q.query(`SELECT body FROM ak_books WHERE id = $1`, [id]);
   return r[0] ? (r[0].body as string) : null;
 }
-export async function booksLite(): Promise<{ id: number; title: string }[]> {
+export async function booksLite(): Promise<{ id: number; title: string; chars: number }[]> {
   const q = await db();
-  return (await q.query(`SELECT id, title FROM ak_books`)) as never;
+  return (await q.query(`SELECT id, title, chars FROM ak_books`)) as never;
+}
+
+/**
+ * Cari buku di Pustaka untuk sebuah judul. Tidak pernah gagal hanya karena dua buku mirip:
+ * (1) judul sama persis, (2) judul paling mirip (skor >= 0.6; bila seri pilih yang teksnya terpanjang),
+ * (3) cadangan: judul tersebut tertulis di awal isi salah satu buku (halaman judul / sampul).
+ */
+export async function findBook(title: string): Promise<{ id: number; title: string } | null> {
+  const t = title.trim();
+  if (!t) return null;
+  const books = await booksLite();
+  const best = books
+    .map((b) => ({ b, s: titleScore(b.title, t) }))
+    .filter((r) => r.s >= 0.6)
+    .sort((p, q) => q.s - p.s || q.b.chars - p.b.chars)[0];
+  if (best) return { id: best.b.id, title: best.b.title };
+  if (fold(t).length < 6) return null;
+  const q = await db();
+  const r = (await q.query(`SELECT id, title FROM ak_books WHERE position(lower($1) in lower(left(body, 8000))) > 0 ORDER BY chars DESC LIMIT 1`, [t])) as { id: number; title: string }[];
+  return r[0] ?? null;
+}
+
+/** 3 judul Pustaka terdekat, untuk petunjuk saat buku tidak ditemukan. */
+export async function nearBooks(title: string): Promise<string[]> {
+  return (await booksLite()).map((b) => ({ t: b.title, s: titleScore(b.title, title) })).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.t);
 }
 
 // ---------- soal ----------

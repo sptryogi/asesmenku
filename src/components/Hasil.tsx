@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LEVELS, type Level } from "@/lib/types";
-import { pickTitle } from "@/lib/match";
 import { Empty, LevelBadge, Notice, api, patch, toMsg, useApp, type Msg } from "./ui";
 
 type Item = { id: number; student_id: number; nis: string; name: string; kelas: string; level: Level; title: string; status: string; total: number | null; edited: boolean; has_scan: boolean; note: string | null; source: string };
@@ -33,7 +32,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
   const [two, setTwo] = useState(true);
   const [full, setFull] = useState(false);
   const ro = useApp().role !== "operator";
-  const [books, setBooks] = useState<{ id: number; title: string }[]>([]);
+  const [missing, setMissing] = useState<string[] | null>(null);
   const [rg, setRg] = useState<{ i: number; n: number } | null>(null);
 
   const load = useCallback(async () => {
@@ -41,7 +40,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
     if (r.ok) setItems(r.data);
   }, [programId, week]);
   useEffect(() => { setSel(null); load(); }, [load, refreshKey]);
-  useEffect(() => { api<{ books: { id: number; title: string }[] }>("/api/buku").then((r) => r.ok && setBooks(r.data.books)); }, [refreshKey, week]);
+  useEffect(() => { api<{ missing: { title: string }[] }>(`/api/buku?program=${programId}`).then((r) => r.ok && setMissing(r.data.missing.map((m) => m.title))); }, [refreshKey, week, programId]);
 
   useEffect(() => {
     if (!full) return;
@@ -57,7 +56,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
   const dl = (kind: string, level?: string) => `/api/download?program=${programId}&week=${week}&kind=${kind}${level ? `&level=${level}` : ""}`;
 
   // lembar yang dulu dinilai tanpa teks buku, padahal kini bukunya sudah ada di Pustaka
-  const regradable = (items ?? []).filter((i) => i.source === "ai" && pickTitle(books, (x) => x.title, i.title));
+  const regradable = (items ?? []).filter((i) => i.source === "ai" && missing !== null && !missing.includes(i.title));
   async function regradeAll() {
     const list = regradable;
     let fail = 0;

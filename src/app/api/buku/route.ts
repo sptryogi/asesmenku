@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { fail, guard, json, num } from "@/lib/http";
-import { fold, pickTitle } from "@/lib/match";
-import { listBooks } from "@/lib/store";
+import { fold } from "@/lib/match";
+import { findBook, listBooks } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -16,7 +16,8 @@ export const GET = guard(async (req: Request) => {
   if (Number.isInteger(pid)) {
     const q = await db();
     const r = (await q.query(`SELECT title, array_agg(DISTINCT week ORDER BY week) AS weeks FROM ak_question_sets WHERE program_id = $1 AND title <> '' GROUP BY title ORDER BY min(week), title`, [pid])) as { title: string; weeks: number[] }[];
-    missing = r.filter((x) => !pickTitle(books, (b) => b.title, x.title));
+    const found = await Promise.all(r.map((x) => findBook(x.title)));
+    missing = r.filter((_, i) => !found[i]);
   }
   return json({ books, missing });
 });

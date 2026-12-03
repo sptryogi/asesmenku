@@ -3,8 +3,7 @@ import { snap, total, type GradeStored } from "@/lib/assess";
 import { evaluasiOf } from "@/lib/docs";
 import { fail, guard, json, num, programOr404 } from "@/lib/http";
 import { pickExcerpts } from "@/lib/knowledge";
-import { pickTitle } from "@/lib/match";
-import { bookBody, booksLite, sheetById, toKeys, updateSheet } from "@/lib/store";
+import { bookBody, findBook, sheetById, toKeys, updateSheet } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -38,7 +37,7 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
   let book: { id: number | null; source: "buku" | "ai" } | undefined;
   if (b.regrade) {
     // cari ulang bukunya: buku bisa saja baru diunggah setelah lembar ini pertama kali dinilai
-    const bk = s.book_id ? { id: s.book_id } : pickTitle(await booksLite(), (x) => x.title, s.title);
+    const bk = (await findBook(s.title)) ?? (s.book_id ? { id: s.book_id } : null);
     const body = bk ? await bookBody(bk.id) : null;
     book = { id: body ? bk!.id : null, source: body ? "buku" : "ai" };
     const r = await assessAnswers(s.level, s.title, toKeys(s.questions), answers, body ? pickExcerpts(body, s.questions, answers) : null);
