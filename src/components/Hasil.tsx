@@ -285,6 +285,7 @@ function Viewer(p: {
           <button className="btn sm" onClick={p.onClose}>Tutup</button>
         </div>
       </div>
+      <div style={{ padding: "0 12px 6px" }}><span className={`pill ${d.source === "buku" ? "ok" : "warn"}`}>{d.source === "buku" ? "Acuan: teks buku di Pustaka" : "Acuan: pengetahuan AI (buku tidak ada)"}</span></div>
       {d.note && <div style={{ padding: "0 12px" }}><div className="notice warn" style={{ marginBottom: 0 }}>{d.note}</div></div>}
       {local && <div style={{ padding: "0 12px" }}><Notice m={local} onClose={() => setLocal(null)} /></div>}
       <div className={`panes ${p.two ? "two" : ""}`}>
