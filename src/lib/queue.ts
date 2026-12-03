@@ -3,7 +3,7 @@
 import { db } from "./db";
 import { assessAnswers, transcribeScan } from "./grader";
 import { nameOk, total } from "./assess";
-import { matchStudent, sameTitle } from "./match";
+import { fileNames, looseStudent, matchStudent, sameTitle } from "./match";
 import { pickExcerpts } from "./knowledge";
 import { resolveSet } from "./soalparse";
 import { bookBody, findBook, nearBooks, setsOfWeek, toKeys, upsertSheet } from "./store";
@@ -34,7 +34,7 @@ export async function pendingCount(): Promise<number> {
   return r[0].n as number;
 }
 
-type Item = { id: number; program_id: number; week: number; student_id: number | null; image_b64: string; media_type: string; attempts: number };
+type Item = { id: number; program_id: number; week: number; student_id: number | null; image_b64: string; media_type: string; attempts: number; label: string | null };
 type Outcome = { status: "selesai" | "perlu_cek" | "gagal" | "ulang"; student?: number; score?: number; note: string };
 
 async function gradeItem(it: Item): Promise<Outcome> {
@@ -51,10 +51,19 @@ async function gradeItem(it: Item): Promise<Outcome> {
   if (!t.ok) return retry(t.error);
   const ocr = t.ocr;
 
+  // Urutan pengenalan murid: (1) nama file (utuh, lalu bagian sebelum "-"), (2) NIS/nama di kertas, (3) kemiripan per kata (nama depan/tengah/belakang, separuh nama).
+  let viaFile = false;
   if (!target) {
-    const hit = matchStudent(students, ocr.nis, ocr.nama, ocr.level);
-    target = hit ? students.find((x) => x.id === hit.id) ?? null : null;
-    if (!target) return { status: "gagal", note: `Nama pada kertas${ocr.nama ? ` ("${ocr.nama}")` : ""} tidak cocok dengan data murid. Pilih muridnya lalu coba lagi.` };
+    const fn = fileNames(it.label ?? "");
+    for (const f of fn) {
+      const h = matchStudent(students, "", f) ?? looseStudent(students, f);
+      if (h) { target = students.find((x) => x.id === h.id) ?? null; viaFile = true; break; }
+    }
+    if (!target) {
+      const hit = matchStudent(students, ocr.nis, ocr.nama, ocr.level) ?? (ocr.nama ? looseStudent(students, ocr.nama) : null);
+      target = hit ? students.find((x) => x.id === hit.id) ?? null : null;
+    }
+    if (!target) return { status: "gagal", note: `Murid tidak dikenali: nama file${it.label ? ` ("${it.label}")` : ""} dan nama pada kertas${ocr.nama ? ` ("${ocr.nama}")` : ""} tidak cocok dengan data murid. Pilih muridnya lalu coba lagi.` };
   }
 
   // Soal: PDF atas nama murid, atau soal dengan judul yang sama dengan judul di kertas.
@@ -75,7 +84,7 @@ async function gradeItem(it: Item): Promise<Outcome> {
   if (!as.ok) return retry(as.error);
 
   const notes: string[] = [];
-  if (!nameOk(ocr.nama, target.name)) notes.push(`Nama di kertas "${ocr.nama}" berbeda dari ${target.name}; pastikan lembar ini benar milik murid tersebut.`);
+  if (!viaFile && !nameOk(ocr.nama, target.name)) notes.push(`Nama di kertas "${ocr.nama}" berbeda dari ${target.name}; pastikan lembar ini benar milik murid tersebut.`);
   if (ocr.judul && !sameTitle(ocr.judul, title)) notes.push(`Judul di kertas "${ocr.judul}" berbeda dari soal "${title}".`);
   if (as.a.butir.some((b) => b.tahan)) notes.push("Ada jawaban yang tidak terbaca.");
   if (ocr.perluCek) notes.push(ocr.alasan || "Scan kurang jelas.");
@@ -105,7 +114,7 @@ export async function runQueue(budgetMs: number): Promise<boolean> {
       const got = (await q.query(
         `UPDATE ak_queue SET status = 'diproses', started_at = now(), attempts = attempts + 1
           WHERE id IN (SELECT id FROM ak_queue WHERE status = 'menunggu' ORDER BY id LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)
-        RETURNING id, program_id, week, student_id, image_b64, media_type, attempts`,
+        RETURNING id, program_id, week, student_id, image_b64, media_type, attempts, label`,
       )) as Row[];
       if (!got.length) break;
       await Promise.all(

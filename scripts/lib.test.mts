@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { itemsToLines, parseQuestionPage, identFromFilename, resolveSet } from "../src/lib/soalparse";
-import { matchStudent, normLevel, titleScore, pickTitle, sameTitle } from "../src/lib/match";
+import { matchStudent, normLevel, titleScore, pickTitle, sameTitle, looseStudent, fileNames } from "../src/lib/match";
 import { pickExcerpts } from "../src/lib/knowledge";
 import { parseAssessment, parseOcr, snap, stripFooter } from "../src/lib/assess";
 import { parseStudents, templateXlsx } from "../src/lib/excel";
@@ -76,4 +76,21 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
   ok(o.jawaban[0] === "jawaban 1" && o.nama === "Zayn Faiq Al Ghifari" && o.judul === "Anak itik yang buruk rupa", "identitas dari footer bila kosong", [o.nama, o.judul]);
   ans[9] = "NL | A: | S: | B:X | NAMA:Budi"; ok(parseOcr(JSON.stringify({ jawaban: ans }))!.jawaban[9] === "", "jawaban hanya footer -> kosong");
   ok(stripFooter("Dia pergi ke NL kota").text === "Dia pergi ke NL kota", "kata NL biasa tidak terpotong");
+}
+
+{
+  const R = ["Abdullah Almubaarak", "Ahmad Barriansyah", "Ahmad Dandi Assyifa", "Faidh Ramadhan", "Ethan Pratama Putra", "Ahmad Fauzi", "Zayn Faiq Al Ghifari", "Siti Aisyah"].map((name, id) => ({ id, name }));
+  const nm = (t: string) => looseStudent(R, t)?.name ?? null;
+  ok(nm("Abdullah al mukarok") === "Abdullah Almubaarak", "kertas: Abdullah al mukarok", nm("Abdullah al mukarok"));
+  ok(nm("Ahmad barokasman") === "Ahmad Barriansyah", "kertas: Ahmad barokasman", nm("Ahmad barokasman"));
+  ok(nm("Dandi") === "Ahmad Dandi Assyifa", "nama depan/tengah saja: Dandi", nm("Dandi"));
+  ok(nm("Faid") === "Faidh Ramadhan", "separuh nama: Faid", nm("Faid"));
+  ok(nm("Ahmad") === null, "Ahmad ambigu -> null", nm("Ahmad"));
+  ok(nm("Orang Asing") === null, "nama asing tidak dipaksa cocok", nm("Orang Asing"));
+  ok(nm("Zayn Faiq") === "Zayn Faiq Al Ghifari", "dua kata pertama", nm("Zayn Faiq"));
+  ok(JSON.stringify(fileNames("Ethan - Siklus 5.pdf")) === JSON.stringify(["Ethan"]), "nama file", fileNames("Ethan - Siklus 5.pdf"));
+  ok(nm(fileNames("Ethan - Siklus 5.pdf")[0]) === "Ethan Pratama Putra", "file Ethan -> Ethan Pratama Putra");
+  ok(fileNames("Ahmad Dandi Assyifa - Siklus 5.pdf")[0] === "Ahmad Dandi Assyifa", "file: sebelum strip");
+  ok(fileNames("Budi - Siklus 5.pdf hal.2").length === 0, "PDF multi-halaman tidak memakai nama file");
+  ok(fileNames("Siti_Aisyah_Minggu5.jpg")[0] === "Siti Aisyah", "file underscore", fileNames("Siti_Aisyah_Minggu5.jpg"));
 }

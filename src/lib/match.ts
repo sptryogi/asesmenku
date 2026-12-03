@@ -83,6 +83,36 @@ export function matchStudent<T extends { id: number; nis: string; name: string; 
   return scored.length && (scored.length === 1 || scored[0].s - scored[1].s >= 0.15) ? scored[0].c : null;
 }
 
+const squash = (s: string) => fold(s).replace(/ /g, "");
+function simTok(a: string, b: string): number {
+  if (a === b) return 1;
+  if (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) return 0.9; // nama depan dipotong / separuh
+  return Math.max(0, 1 - lev(a, b) / Math.max(a.length, b.length));
+}
+/** Skor nama longgar 0..1: kata per kata (nama depan/tengah/belakang, separuh nama, salah baca) + gabungan tanpa spasi ("al mukarok" ~ "Almubaarak"). */
+export function looseScore(text: string, name: string): number {
+  const a = toks(text), b = toks(name);
+  if (!a.length || !b.length) return 0;
+  const [S, L] = a.length <= b.length ? [a, b] : [b, a];
+  const tok = S.reduce((t, x) => t + Math.max(...L.map((y) => simTok(x, y))), 0) / S.length;
+  const sq = 1 - lev(squash(text), squash(name)) / Math.max(squash(text).length, squash(name).length);
+  return Math.max(sq, tok * (0.75 + 0.25 * Math.min(1, S.length / L.length)));
+}
+/** Murid paling mirip secara longgar; null bila di bawah 0.6 atau ada dua kandidat berdekatan (ambigu). */
+export function looseStudent<T extends { name: string }>(cands: T[], text: string): T | null {
+  const sc = cands.map((c) => ({ c, s: looseScore(text, c.name) })).filter((x) => x.s >= 0.6).sort((p, q) => q.s - p.s);
+  return sc.length && (sc.length === 1 || sc[0].s - sc[1].s >= 0.1) ? sc[0].c : null;
+}
+/** Petunjuk nama dari nama file scan: [nama lengkap tanpa kata siklus/minggu, bagian sebelum tanda "-"]. Kosong untuk lembar PDF multi-halaman ("hal.N"). */
+export function fileNames(label: string): string[] {
+  if (!label || /\shal\.\d+$/i.test(label)) return [];
+  const base = label.replace(/\.[a-z0-9]{2,4}$/i, "");
+  const clean = (x: string) => x.replace(/_+/g, " ").replace(/\b(siklus|minggu|week|m)\s*\d+\b/gi, " ").replace(/\s+/g, " ").trim();
+  const full = clean(base.replace(/\s*[-–—]\s*/g, " "));
+  const before = clean(base.split(/\s*[-–—]\s*/)[0]);
+  return [...new Set([before, full].filter((x) => fold(x).length >= 2))];
+}
+
 /** Kemiripan dua judul buku, 0..1. Pendek vs panjang ("Freud" vs "Sigmund Freud") dianggap cocok bila semua kata sisi pendek ada di sisi panjang. */
 export function titleScore(a: string, b: string): number {
   const fa = fold(a);
