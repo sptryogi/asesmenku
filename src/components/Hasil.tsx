@@ -9,7 +9,7 @@ type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean };
 type Detail = {
   id: number; name: string; nis: string; kelas: string; level: Level; title: string; week: number; status: string; note: string | null; source: string; has_scan: boolean; edited: boolean;
   questions: string[]; ocr: string[]; answers: string[]; grade: { total: number; butir: Butir[] } | null; evaluasi: { label: string; text: string }[];
-  qsrc: "list" | "scan"; conflict: { kind: "list" | "scan"; setId?: number; title: string } | null;
+  book_title: string | null; qsrc: "list" | "scan"; conflict: { kind: "list" | "scan"; setId?: number; title: string } | null;
 };
 type Src = "scan" | "ocr" | "edit" | "nilai" | "eval";
 const SRC: { id: Src; label: string; file: string }[] = [
@@ -58,8 +58,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
 
   // lembar yang dulu dinilai tanpa teks buku, padahal kini bukunya sudah ada di Pustaka
   const regradable = (items ?? []).filter((i) => i.source === "ai" && missing !== null && !missing.includes(i.title));
-  async function regradeAll() {
-    const list = regradable;
+  async function regradeAll(list: Item[]) {
     let fail = 0;
     for (let k = 0; k < list.length; k++) {
       setRg({ i: k + 1, n: list.length });
@@ -87,7 +86,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
       {!ro && regradable.length > 0 && (
         <div className="notice warn" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <span className="grow">{regradable.length} lembar dinilai tanpa teks buku, dan bukunya kini sudah ada di Pustaka.</span>
-          <button className="btn sm primary" disabled={!!rg} onClick={regradeAll}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang dengan buku"}</button>
+          <button className="btn sm primary" disabled={!!rg} onClick={() => regradeAll(regradable)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang dengan buku"}</button>
         </div>
       )}
       <div className="card">
@@ -97,6 +96,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
           <a className="btn sm" href={dl("asli")}>Folder Asli</a>
           <a className="btn sm" href={dl("hasil")}>Hasil Penilaian</a>
           <a className="btn sm" href={dl("pdf")}>PDF per murid</a>
+          {!ro && items.length > 0 && <button className="btn sm" style={{ marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm(`Nilai ulang ${items.length} lembar minggu ${week} (buku dicari lagi, jawaban hasil edit dipakai)?`) && regradeAll(items)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang semua"}</button>}
         </div>
       </div>
 
@@ -294,7 +294,7 @@ function Viewer(p: {
           </div>
         </div>
       )}
-      <div style={{ padding: "0 12px 6px" }}><span className={`pill ${d.source === "buku" ? "ok" : "warn"}`}>{d.source === "buku" ? "Acuan: teks buku di Pustaka" : "Acuan: pengetahuan AI (buku tidak ada)"}</span></div>
+      <div style={{ padding: "0 12px 6px" }}>{!ro && <button className="btn sm" style={{ marginRight: 8 }} disabled={!!busy} onClick={() => run("regrade", { regrade: true }, "Dinilai ulang; buku dicari lagi di Pustaka.")}>{busy === "regrade" ? "Menilai…" : "Nilai ulang"}</button>}<span className={`pill ${d.source === "buku" ? "ok" : "warn"}`}>{d.source === "buku" ? `Acuan: buku “${d.book_title ?? "Pustaka"}”` : "Acuan: pengetahuan AI (buku tidak ada)"}</span></div>
       {d.note && <div style={{ padding: "0 12px" }}><div className="notice warn" style={{ marginBottom: 0 }}>{d.note}</div></div>}
       {local && <div style={{ padding: "0 12px" }}><Notice m={local} onClose={() => setLocal(null)} /></div>}
       <div className={`panes ${p.two ? "two" : ""}`}>

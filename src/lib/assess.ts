@@ -63,6 +63,12 @@ const FOOTER_SIGNS: RegExp[] = [
   /\bLEVEL\s*:[^|]*[|Il]\s*BUKU\s*:/i,
   /\bBUKU\s*:[^|]*[|Il]\s*TANGGAL\s*:/i,
   /\bTANGGAL\s*:\s*\d{4}-\d{2}-\d{2}/i,
+  /\bNL[A-Za-z]?\s*[|Il1]\s*A\s*:/i,
+  /\bA\s*:\s*[0-9a-f]{8,}/i,
+  /\b(?=[0-9a-f]*\d)[0-9a-f]{12,}\b/i,
+  /\bW\s*:\s*\d{4}-\d{2}-\d{2}/i,
+  /\bP\s*:\s*\d+\s*\/\s*\d+\s*[A-Z]*\s*[|Il]?\s*(?:NUSALITERASI|ID\s*:)/i,
+  /\bC\s*:\s*\d+\s*[|Il]\s*[WP]\s*:/i,
 ];
 const FOOTER_TAIL = /(?:[\s|]*(?:\bN\s?L\b|\b[ASBCWP]\s*:[^|\s]*|\bNLB\b))+[\s|]*$/i;
 export function stripFooter(t: string): { text: string; footer: string } {

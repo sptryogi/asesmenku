@@ -6,7 +6,7 @@ import { nameOk, total } from "./assess";
 import { fileNames, looseStudent, matchStudent, sameTitle } from "./match";
 import { pickExcerpts } from "./knowledge";
 import { resolveSet } from "./soalparse";
-import { bookBody, findBook, nearBooks, setsOfWeek, toKeys, upsertSheet } from "./store";
+import { bookBody, findBookFor, nearBooks, setsOfWeek, toKeys, upsertSheet } from "./store";
 import type { Ocr } from "./assess";
 import { scanQuestions } from "./soalparse";
 import type { Level } from "./types";
@@ -103,7 +103,8 @@ async function gradeItem(it: Item): Promise<Outcome> {
   const ocrStored: Ocr = { ...ocr, qsrc, setId: res.set?.id, conflict };
 
   // Acuan: isi buku di Pustaka bila ada, kalau tidak AI memakai pengetahuannya sendiri.
-  const book = (await findBook(title)) ?? (ocr.judul ? await findBook(ocr.judul) : null);
+  const fb = await findBookFor(title, questions, ocr.judul);
+  const book = fb.book;
   const body = book ? await bookBody(book.id) : null;
   const excerpts = body ? pickExcerpts(body, questions, ocr.jawaban) : null;
 
@@ -115,6 +116,7 @@ async function gradeItem(it: Item): Promise<Outcome> {
   if (res.set && !res.alt && ocr.judul && !sameTitle(ocr.judul, title)) notes.push(`Judul di kertas "${ocr.judul}" berbeda dari soal "${title}".`);
   if (as.a.butir.some((b) => b.tahan)) notes.push("Ada jawaban yang tidak terbaca.");
   if (ocr.perluCek) notes.push(ocr.alasan || "Scan kurang jelas.");
+  if (fb.warn) notes.push(fb.warn);
   if (!body) {
     const near = await nearBooks(title);
     notes.push(`Teks buku "${title}" belum ada di Pustaka; AI memakai pengetahuannya sendiri.${near.length ? ` Judul terdekat di Pustaka: ${near.map((x) => `"${x}"`).join(", ")} — samakan judulnya bila itu bukunya.` : ""}`);

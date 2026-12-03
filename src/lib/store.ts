@@ -1,7 +1,7 @@
 // Akses database (Neon). Semua fungsi memakai tabel berawalan ak_.
 import { db } from "./db";
 import { fold, titleScore } from "./match";
-import type { GradeStored, Key, Ocr } from "./assess";
+import { stripFooter, type GradeStored, type Key, type Ocr } from "./assess";
 import type { Level, Program, Student } from "./types";
 
 type Row = Record<string, any>;
@@ -81,6 +81,41 @@ export async function findBook(title: string): Promise<{ id: number; title: stri
   return r[0] ?? null;
 }
 
+const QSTOP = new Set(["mengapa", "siapa", "siapakah", "bagaimana", "apakah", "menurutmu", "sebutkan", "jelaskan", "jika", "kenapa", "dimana", "kapan", "berapa", "tokoh", "setelah", "sebelum", "ceritakan", "tuliskan", "apabila", "andaikan", "menurut", "dalam", "pada", "cerita", "buku"]);
+/** Kata bukti untuk memeriksa apakah sebuah buku memang memuat cerita ini: kata judul + nama/kata kapital dari soal. */
+export function evidenceTokens(title: string, questions: string[]): string[] {
+  const set = new Set<string>();
+  for (const t of fold(title).split(" ")) if (t.length >= 3 && !["dan", "yang", "dari", "the", "and", "buku", "kisah", "cerita"].includes(t)) set.add(t);
+  for (const q of questions) for (const w of q.match(/[A-Z][A-Za-z]{3,}/g) ?? []) if (!QSTOP.has(w.toLowerCase())) set.add(w.toLowerCase());
+  return [...set].slice(0, 14);
+}
+async function hitsOf(ids: number[] | null, toks: string[]): Promise<{ id: number; title: string; chars: number; hits: number }[]> {
+  const q = await db();
+  const r = (await q.query(
+    `SELECT id, title, chars, (SELECT coalesce(sum((length(lb) - length(replace(lb, t, ''))) / length(t)), 0) FROM unnest($1::text[]) t)::float AS hits
+       FROM (SELECT id, title, chars, lower(body) AS lb FROM ak_books WHERE $2::int[] IS NULL OR id = ANY($2::int[])) b`, [toks, ids])) as { id: number; title: string; chars: number; hits: number }[];
+  return r;
+}
+
+/**
+ * Pilih buku acuan dan PERIKSA bahwa isinya memang cerita itu (judul/nama tokoh dari soal muncul di teks buku).
+ * Bila buku bersesuaian judul ternyata tidak memuat cerita itu (mis. file PDF salah), buku itu tidak dipakai; dicari buku lain dari isinya.
+ */
+export async function findBookFor(title: string, questions: string[], altTitle?: string): Promise<{ book: { id: number; title: string } | null; via: "judul" | "isi" | null; warn?: string }> {
+  const byTitle = (await findBook(title)) ?? (altTitle ? await findBook(altTitle) : null);
+  const toks = evidenceTokens(title || altTitle || "", questions);
+  if (!toks.length) return { book: byTitle, via: byTitle ? "judul" : null };
+  if (byTitle) {
+    const h = (await hitsOf([byTitle.id], toks))[0];
+    if (h && h.hits >= 3) return { book: byTitle, via: "judul" };
+  }
+  // cari dari isi semua buku
+  const all = (await hitsOf(null, toks)).sort((a, b) => b.hits - a.hits);
+  if (all[0] && all[0].hits >= 12 && (all.length === 1 || all[0].hits >= all[1].hits * 2)) return { book: { id: all[0].id, title: all[0].title }, via: "isi", warn: byTitle ? `Periksa Pustaka: buku "${byTitle.title}" tidak memuat cerita "${title}"; dipakai buku "${all[0].title}" karena isinya cocok.` : undefined };
+  if (byTitle) return { book: null, via: null, warn: `Periksa Pustaka: buku "${byTitle.title}" tidak memuat kata-kata dari cerita "${title}" (kemungkinan file PDF-nya salah); tidak dipakai sebagai acuan.` };
+  return { book: null, via: null };
+}
+
 /** 3 judul Pustaka terdekat, untuk petunjuk saat buku tidak ditemukan. */
 export async function nearBooks(title: string): Promise<string[]> {
   return (await booksLite()).map((b) => ({ t: b.title, s: titleScore(b.title, title) })).sort((a, b) => b.s - a.s).slice(0, 3).map((x) => x.t);
@@ -96,24 +131,33 @@ export const toKeys = (qs: string[]): Key[] => qs.map((question, i) => ({ no: i 
 
 // ---------- lembar jawaban ----------
 export type SheetFull = {
-  id: number; program_id: number; student_id: number; week: number; level: Level; title: string; book_id: number | null; source: "buku" | "ai";
+  id: number; program_id: number; student_id: number; week: number; level: Level; title: string; book_id: number | null; book_title: string | null; source: "buku" | "ai";
   nis: string; name: string; kelas: string; questions: string[]; ocr: Ocr | null; answers: string[] | null; grade: GradeStored | null;
   score: number | null; status: "dinilai" | "perlu_cek" | "dikonfirmasi"; note: string | null; scan_type: string | null; has_scan: boolean; updated_at: string; edited_at: string | null;
 };
 
-const BASE = `SELECT s.id, s.program_id, s.student_id, s.week, s.level, s.title, s.book_id, s.source, st.nis, st.name, st.kelas, s.questions, s.ocr, s.answers, s.grade,
+const BASE = `SELECT s.id, s.program_id, s.student_id, s.week, s.level, s.title, s.book_id, (SELECT title FROM ak_books WHERE id = s.book_id) AS book_title, s.source, st.nis, st.name, st.kelas, s.questions, s.ocr, s.answers, s.grade,
        s.score::float AS score, s.status, (CASE WHEN s.source = 'buku' THEN btrim(regexp_replace(s.note, 'Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\\.( Judul terdekat di Pustaka:.*?bila itu bukunya\\.)?\\s*', '', 'g')) ELSE s.note END) AS note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at
   FROM ak_sheets s JOIN ak_students st ON st.id = s.student_id`;
 const rank = (l: string) => ["Pemula", "Madya", "Mahir"].indexOf(l);
 const order = (a: SheetFull, b: SheetFull) => rank(a.level) - rank(b.level) || a.nis.localeCompare(b.nis, "id", { numeric: true }) || a.id - b.id;
 
+/** Footer cetak lembar tidak boleh tampil di transkrip/jawaban, termasuk pada data lama. */
+const noFooter = (xs: string[] | null | undefined) => (xs ? xs.map((x) => stripFooter(String(x ?? "")).text) : xs);
+function cleanSheet(s: SheetFull): SheetFull {
+  if (s.ocr) s.ocr = { ...s.ocr, jawaban: noFooter(s.ocr.jawaban) ?? [], pertanyaan: noFooter(s.ocr.pertanyaan) as string[] | undefined };
+  s.answers = noFooter(s.answers) as string[] | null;
+  s.questions = noFooter(s.questions) ?? [];
+  return s;
+}
 export async function sheetsOfWeek(programId: number, week: number): Promise<SheetFull[]> {
   const q = await db();
-  return ((await q.query(`${BASE} WHERE s.program_id = $1 AND s.week = $2`, [programId, week])) as SheetFull[]).sort(order);
+  return ((await q.query(`${BASE} WHERE s.program_id = $1 AND s.week = $2`, [programId, week])) as SheetFull[]).map(cleanSheet).sort(order);
 }
 export async function sheetById(programId: number, id: number): Promise<SheetFull | null> {
   const q = await db();
-  return ((await q.query(`${BASE} WHERE s.program_id = $1 AND s.id = $2`, [programId, id])) as SheetFull[])[0] ?? null;
+  const r = ((await q.query(`${BASE} WHERE s.program_id = $1 AND s.id = $2`, [programId, id])) as SheetFull[])[0];
+  return r ? cleanSheet(r) : null;
 }
 export async function scanOf(programId: number, id: number): Promise<{ b64: string; type: string } | null> {
   const q = await db();

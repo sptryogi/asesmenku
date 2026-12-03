@@ -5,7 +5,7 @@ import { fail, guard, json, num, programOr404 } from "@/lib/http";
 import { pickExcerpts } from "@/lib/knowledge";
 import type { Ocr } from "@/lib/assess";
 import { scanQuestions } from "@/lib/soalparse";
-import { bookBody, findBook, nearBooks, questionSetById, setSheetQuestions, sheetById, toKeys, updateSheet } from "@/lib/store";
+import { bookBody, findBookFor, nearBooks, questionSetById, setSheetQuestions, sheetById, toKeys, updateSheet } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -18,7 +18,7 @@ export const GET = guard(async (req: Request, ctx: Ctx) => {
   const s = await sheetById(p.id, Number((await ctx.params).id));
   if (!s) return fail("Lembar tidak ditemukan.", 404);
   return json({
-    id: s.id, name: s.name, nis: s.nis, kelas: s.kelas, level: s.level, title: s.title, week: s.week, status: s.status, note: s.note, source: s.source,
+    id: s.id, name: s.name, nis: s.nis, kelas: s.kelas, level: s.level, title: s.title, week: s.week, status: s.status, note: s.note, source: s.source, book_title: s.book_title,
     has_scan: s.has_scan, edited: !!s.edited_at, questions: s.questions, ocr: s.ocr?.jawaban ?? [], answers: s.answers ?? s.ocr?.jawaban ?? [],
     grade: s.grade ? { total: s.grade.total, butir: s.grade.butir } : null, evaluasi: evaluasiOf(s), qsrc: s.ocr?.qsrc ?? "list", conflict: s.ocr?.conflict ?? null,
   });
@@ -68,20 +68,22 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
   let note: string | undefined;
   if (b.regrade) {
     // cari ulang bukunya: buku bisa saja baru diunggah setelah lembar ini pertama kali dinilai
-    const bk = (await findBook(s.title)) ?? (s.book_id ? { id: s.book_id } : null);
+    const fb = await findBookFor(s.title, s.questions);
+    const bk = fb.book;
     const body = bk ? await bookBody(bk.id) : null;
     book = { id: body ? bk!.id : null, source: body ? "buku" : "ai" };
     // catatan "buku belum ada" lama harus diperbarui mengikuti kenyataan sekarang
-    const old = (s.note ?? "").replace(/Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\.(?: Judul terdekat di Pustaka:.*?bila itu bukunya\.)?\s*/g, "").trim();
-    if (body) note = old;
+    const old = (s.note ?? "").replace(/Periksa Pustaka:.*?(?:tidak dipakai sebagai acuan\.|karena isinya cocok\.)\s*/g, "").replace(/Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\.(?: Judul terdekat di Pustaka:.*?bila itu bukunya\.)?\s*/g, "").trim();
+    const warn = fb.warn ? ` ${fb.warn}` : "";
+    if (body) note = `${old}${warn}`.trim();
     else {
       const near = await nearBooks(s.title);
-      note = `${old} Teks buku "${s.title}" belum ada di Pustaka; AI memakai pengetahuannya sendiri.${near.length ? ` Judul terdekat di Pustaka: ${near.map((x) => `"${x}"`).join(", ")} — samakan judulnya bila itu bukunya.` : ""}`.trim();
+      note = `${old}${warn} Teks buku "${s.title}" belum ada di Pustaka; AI memakai pengetahuannya sendiri.${near.length ? ` Judul terdekat di Pustaka: ${near.map((x) => `"${x}"`).join(", ")} — samakan judulnya bila itu bukunya.` : ""}`.trim();
     }
     const r = await assessAnswers(s.level, s.title, toKeys(s.questions), answers, body ? pickExcerpts(body, s.questions, answers) : null);
     if (!r.ok) return fail(r.error, 502);
     grade = { ...r.a, total: total(r.a.butir), namaRead: s.grade.namaRead, nisRead: s.grade.nisRead, judulRead: s.grade.judulRead };
-    status = "dinilai";
+    status = fb.warn ? "perlu_cek" : "dinilai";
   } else if (Array.isArray(b.scores) && b.scores.length === 10) {
     const butir = s.grade.butir.map((x, i) => ({ ...x, skor: snap(b.scores![i]) }));
     grade = { ...s.grade, butir, total: total(butir) };

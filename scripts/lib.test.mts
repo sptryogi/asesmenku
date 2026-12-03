@@ -101,3 +101,11 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
   for (const c of cases) ok(stripFooter(c).text === "Saya akan menolong", "footer varian: " + c.slice(24, 60), stripFooter(c).text);
   ok(stripFooter("Dia berkata A: baik, S: setuju").text === "Dia berkata A: baik, S: setuju", "A:/S: biasa tidak terpotong");
 }
+
+{
+  const ft = "NL I A:b939b3da41aae737 I S:be5d9d0d 8b43 4596 8c98 75db7cc0e53a | B:NLB-2026-0001";
+  ok(stripFooter("Saya menolong " + ft).text === "Saya menolong", "footer OCR berantakan", stripFooter("Saya menolong " + ft).text);
+  ok(stripFooter("Saya menolong A:b939b3da41aae737 W:2026-10-19 P:1/1").text === "Saya menolong", "footer tanpa pipa");
+  ok(stripFooter("Saya menolong b939b3da41aae737").text === "Saya menolong", "kode hex panjang");
+  ok(stripFooter("Pada tahun 2026 W: warna biru").text === "Pada tahun 2026 W: warna biru", "teks biasa aman");
+}
