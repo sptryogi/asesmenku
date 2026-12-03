@@ -39,12 +39,20 @@ Tugasmu HANYA menyalin (transkripsi/OCR) apa yang tertulis, BUKAN menilai dan BU
 2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, kata demi kata, huruf demi huruf: pertahankan salah eja, salah tata bahasa, singkatan, dan kalimat yang tidak utuh. JANGAN memperbaiki ejaan, tata bahasa, atau isi, jangan melengkapi kalimat, jangan merapikan.
 3. DILARANG menebak. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata yang dibaca; jawaban murid bisa salah atau tidak nyambung dengan soal, dan itu harus disalin apa adanya. Baca hanya dari goresan yang terlihat. Bila sebuah kata tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin). Jangan mengarang kalimat yang terdengar masuk akal.
 4. Jawaban kosong tulis "" (string kosong). Coretan yang dicoret murid tidak disalin.
-5. Salin hanya tulisan tangan murid. ABAIKAN semua teks cetak: teks soal, judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas, watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
+5. Salin hanya tulisan tangan murid. ABAIKAN semua teks cetak: teks soal, judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas (mis. baris kecil berbunyi "NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:..." — JANGAN disalin ke jawaban mana pun), watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
 6. Set perlu_cek=true bila foto buram/terpotong, nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
 
 Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" (urut soal 1..10):
 {"nis":"","nama":"","level":"","judul":"","jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
 }
+
+/** Footer cetak lembar ("NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:...") bukan jawaban murid: dipotong dari jawaban. */
+const FOOTER = /(?:\bNL\s*)?\|\s*A\s*:\s*\|?\s*S\s*:[\s\S]*$|\bNL\s*\|[\s\S]*$|\bNUSALITERASI\s*\|\s*ID\s*:[\s\S]*$|\|\s*NAMA\s*:[\s\S]*?(?:TANGGAL\s*:\s*[\d-]*)?$/i;
+export function stripFooter(t: string): { text: string; footer: string } {
+  const m = FOOTER.exec(t);
+  return m ? { text: t.slice(0, m.index).replace(/[\s|]+$/, "").trim(), footer: m[0] } : { text: t, footer: "" };
+}
+const fv = (f: string, k: string) => new RegExp(`${k}\\s*:\\s*([^|]*)`, "i").exec(f)?.[1]?.trim() ?? "";
 
 export function parseOcr(text: string): Ocr | null {
   const j = json(text);
@@ -64,8 +72,13 @@ export function parseOcr(text: string): Ocr | null {
     arr = Array.from({ length: 10 }, (_, i) => byNo.get(i + 1));
   } else if (raw && typeof raw === "object") arr = Array.from({ length: 10 }, (_, i) => (raw as Record<string, unknown>)[String(i + 1)]);
   else return null;
-  const jawaban = arr.map((v) => pick(v).trim().slice(0, 1500));
-  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim(), level: String(j.level ?? "").trim(), judul: String(j.judul ?? "").trim(), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
+  let footer = "";
+  const jawaban = arr.map((v) => {
+    const r = stripFooter(pick(v).trim());
+    if (r.footer) footer = r.footer;
+    return r.text.slice(0, 1500);
+  });
+  return { nis: String(j.nis ?? "").trim(), nama: String(j.nama ?? "").trim() || fv(footer, "NAMA"), level: String(j.level ?? "").trim() || fv(footer, "LEVEL"), judul: String(j.judul ?? "").trim() || fv(footer, "BUKU"), jawaban, perluCek: j.perlu_cek === true, alasan: String(j.alasan ?? "").trim().slice(0, 300) };
 }
 
 const LEVEL_RULE: Record<Level, string> = {

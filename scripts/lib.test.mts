@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { itemsToLines, parseQuestionPage, identFromFilename, resolveSet } from "../src/lib/soalparse";
-import { matchStudent, normLevel, titleScore, pickTitle } from "../src/lib/match";
+import { matchStudent, normLevel, titleScore, pickTitle, sameTitle } from "../src/lib/match";
 import { pickExcerpts } from "../src/lib/knowledge";
-import { parseAssessment, parseOcr, snap } from "../src/lib/assess";
+import { parseAssessment, parseOcr, snap, stripFooter } from "../src/lib/assess";
 import { parseStudents, templateXlsx } from "../src/lib/excel";
 import { buildDocx, buildPdf } from "../src/lib/docs";
 import { rekapXlsx, rekapPdf } from "../src/lib/rekap";
-const ok = (c: boolean, m: string) => { console.log(c ? "PASS" : "FAIL", m); if (!c) process.exitCode = 1; };
+const ok = (c: boolean, m: string, ..._x: unknown[]) => { console.log(c ? "PASS" : "FAIL", m); if (!c) process.exitCode = 1; };
 
 const pdf = process.env.SAMPLE_PDF ?? "scripts/sample-soal.pdf";
 const doc = await getDocument({ data: new Uint8Array(fs.readFileSync(pdf)) }).promise;
@@ -67,3 +67,13 @@ const pd = await buildPdf(di); ok(pd.length > 1500, "pdf");
 fs.writeFileSync("/tmp/asesmenku-out.pdf", pd);
 const rd = { weeks: [1, 2], zeroMissing: false, rows: [{ id: 1, nis: "NL0001", name: "Satria", kelas: "7A", level: "Mahir" as const, scores: [75, null], titles: ["A", "B"], status: ["dinilai", ""], avg: 75, sum: 75, n: 1 }] };
 ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length > 1000, "rekap xlsx/pdf");
+
+{
+  const ft = "NL | A: | S: | B:NLB-2026-1076 | C:7 | P:1/1 NUSALITERASI | ID:3804 | NAMA:Zayn Faiq Al Ghifari | LEVEL:Mahir | BUKU:Anak itik yang buruk rupa | TANGGAL:2026-11-06";
+  const ans = Array.from({ length: 10 }, (_, i) => `jawaban ${i + 1}`); ans[9] = "Saya akan menemaninya " + ft;
+  const o = parseOcr(JSON.stringify({ nis: "", nama: "", level: "", judul: "", jawaban: ans }))!;
+  ok(o.jawaban[9] === "Saya akan menemaninya", "footer dibuang dari jawaban 10", o.jawaban[9]);
+  ok(o.jawaban[0] === "jawaban 1" && o.nama === "Zayn Faiq Al Ghifari" && o.judul === "Anak itik yang buruk rupa", "identitas dari footer bila kosong", [o.nama, o.judul]);
+  ans[9] = "NL | A: | S: | B:X | NAMA:Budi"; ok(parseOcr(JSON.stringify({ jawaban: ans }))!.jawaban[9] === "", "jawaban hanya footer -> kosong");
+  ok(stripFooter("Dia pergi ke NL kota").text === "Dia pergi ke NL kota", "kata NL biasa tidak terpotong");
+}
