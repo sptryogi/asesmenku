@@ -89,30 +89,42 @@ export function evidenceTokens(title: string, questions: string[]): string[] {
   for (const q of questions) for (const w of q.match(/[A-Z][A-Za-z]{3,}/g) ?? []) if (!QSTOP.has(w.toLowerCase())) set.add(w.toLowerCase());
   return [...set].slice(0, 14);
 }
-async function hitsOf(ids: number[] | null, toks: string[]): Promise<{ id: number; title: string; chars: number; hits: number }[]> {
+async function hitsOf(ids: number[] | null, toks: string[]): Promise<{ id: number; title: string; chars: number; hits: number; present: number }[]> {
   const q = await db();
-  const r = (await q.query(
-    `SELECT id, title, chars, (SELECT coalesce(sum((length(lb) - length(replace(lb, t, ''))) / length(t)), 0) FROM unnest($1::text[]) t)::float AS hits
-       FROM (SELECT id, title, chars, lower(body) AS lb FROM ak_books WHERE $2::int[] IS NULL OR id = ANY($2::int[])) b`, [toks, ids])) as { id: number; title: string; chars: number; hits: number }[];
-  return r;
+  return (await q.query(
+    `SELECT id, title, chars,
+            (SELECT coalesce(sum(c), 0) FROM (SELECT (length(lb) - length(replace(lb, t, ''))) / length(t) AS c FROM unnest($1::text[]) t) x)::float AS hits,
+            (SELECT count(*) FROM (SELECT (length(lb) - length(replace(lb, t, ''))) / length(t) AS c FROM unnest($1::text[]) t) y WHERE c > 0)::int AS present
+       FROM (SELECT id, title, chars, lower(body) AS lb FROM ak_books WHERE $2::int[] IS NULL OR id = ANY($2::int[])) b`, [toks, ids])) as never;
+}
+
+/** Semua buku yang judulnya cukup mirip (skor >= 0.6), bukan hanya satu. */
+async function booksByTitle(title: string): Promise<{ id: number; title: string }[]> {
+  const t = title.trim();
+  if (!t) return [];
+  return (await booksLite()).map((b) => ({ b, s: titleScore(b.title, t) })).filter((r) => r.s >= 0.6).sort((p, q) => q.s - p.s || q.b.chars - p.b.chars).map((r) => ({ id: r.b.id, title: r.b.title }));
 }
 
 /**
- * Pilih buku acuan dan PERIKSA bahwa isinya memang cerita itu (judul/nama tokoh dari soal muncul di teks buku).
- * Bila buku bersesuaian judul ternyata tidak memuat cerita itu (mis. file PDF salah), buku itu tidak dipakai; dicari buku lain dari isinya.
+ * Pilih buku acuan berdasarkan BUKTI ISI, bukan hanya judul: judul panjang seperti "Aji Saka Asal-Usul Hanacaraka" bisa mirip dengan beberapa buku
+ * ("Aji Saka", "Asal-Usul PD 1"), jadi dari semua kandidat judul dipilih yang isinya paling banyak memuat kata judul dan nama dari soal.
+ * Bila tak ada yang memuat cerita itu, dicari dari isi semua buku; bila tetap tak ada, AI memakai pengetahuannya sendiri.
  */
 export async function findBookFor(title: string, questions: string[], altTitle?: string): Promise<{ book: { id: number; title: string } | null; via: "judul" | "isi" | null; warn?: string }> {
-  const byTitle = (await findBook(title)) ?? (altTitle ? await findBook(altTitle) : null);
+  const cands = [...(await booksByTitle(title)), ...(altTitle ? await booksByTitle(altTitle) : [])].filter((c, i, a) => a.findIndex((x) => x.id === c.id) === i);
   const toks = evidenceTokens(title || altTitle || "", questions);
-  if (!toks.length) return { book: byTitle, via: byTitle ? "judul" : null };
-  if (byTitle) {
-    const h = (await hitsOf([byTitle.id], toks))[0];
-    if (h && h.hits >= 3) return { book: byTitle, via: "judul" };
+  if (!toks.length) return { book: cands[0] ?? null, via: cands[0] ? "judul" : null };
+  const need = Math.max(2, Math.ceil(toks.length * 0.4));
+  const better = (a: { present: number; hits: number }, b: { present: number; hits: number }) => b.present - a.present || b.hits - a.hits;
+  if (cands.length) {
+    const ok = (await hitsOf(cands.map((c) => c.id), toks)).filter((h) => h.present >= need && h.hits >= 3).sort(better);
+    if (ok[0]) return { book: { id: ok[0].id, title: ok[0].title }, via: "judul" };
   }
-  // cari dari isi semua buku
-  const all = (await hitsOf(null, toks)).sort((a, b) => b.hits - a.hits);
-  if (all[0] && all[0].hits >= 12 && (all.length === 1 || all[0].hits >= all[1].hits * 2)) return { book: { id: all[0].id, title: all[0].title }, via: "isi", warn: byTitle ? `Periksa Pustaka: buku "${byTitle.title}" tidak memuat cerita "${title}"; dipakai buku "${all[0].title}" karena isinya cocok.` : undefined };
-  if (byTitle) return { book: null, via: null, warn: `Periksa Pustaka: buku "${byTitle.title}" tidak memuat kata-kata dari cerita "${title}" (kemungkinan file PDF-nya salah); tidak dipakai sebagai acuan.` };
+  const all = (await hitsOf(null, toks)).filter((h) => h.present >= Math.max(3, Math.ceil(toks.length * 0.5)) && h.hits >= 12).sort(better);
+  const first = cands[0];
+  if (all[0] && (all.length === 1 || all[0].present > all[1].present || all[0].hits >= all[1].hits * 2))
+    return { book: { id: all[0].id, title: all[0].title }, via: "isi", warn: first ? `Periksa Pustaka: buku "${first.title}" tidak memuat cerita "${title}"; dipakai buku "${all[0].title}" karena isinya cocok.` : undefined };
+  if (first) return { book: null, via: null, warn: `Periksa Pustaka: buku "${first.title}" tidak memuat kata-kata dari cerita "${title}" (kemungkinan file PDF-nya salah); tidak dipakai sebagai acuan.` };
   return { book: null, via: null };
 }
 
