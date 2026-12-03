@@ -8,6 +8,21 @@ const toks = (s: string) => fold(s).split(" ").filter((t) => t.length >= 2);
 const STOP = new Set(["dan", "yang", "di", "ke", "dari", "the", "of", "and", "a", "untuk", "dengan", "pada", "oleh", "buku", "kisah", "cerita", "tentang"]);
 const titleToks = (s: string) => fold(s).split(" ").filter((t) => t.length >= 3 && !STOP.has(t));
 
+/** Jarak Levenshtein (kata pendek). */
+function lev(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const t = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = t;
+    }
+  }
+  return d[b.length];
+}
+
 /** Dua kata dianggap sama bila identik, atau (kata >= 5 huruf) berbeda paling banyak satu huruf. */
 export function tokenEq(a: string, b: string): boolean {
   if (a === b) return true;
@@ -74,10 +89,12 @@ export function titleScore(a: string, b: string): number {
   const fb = fold(b);
   if (!fa || !fb) return 0;
   if (fa === fb) return 1;
+  const ca = fa.replace(/ /g, ""), cb = fb.replace(/ /g, "");
+  if (ca.length >= 8 && cb.length >= 8 && lev(ca, cb) <= Math.floor(Math.min(ca.length, cb.length) * 0.15)) return 0.9; // salah ketik/spasi, mis. "Marry Poppins" vs "Mary Poppins"
   const ta = titleToks(a);
   const tb = titleToks(b);
   if (!ta.length || !tb.length) return fa.includes(fb) || fb.includes(fa) ? 0.7 : 0;
-  const near = (x: string, y: string) => tokenEq(x, y) || (x.length >= 5 && y.length >= 5 && (x.startsWith(y) || y.startsWith(x)));
+  const near = (x: string, y: string) => tokenEq(x, y) || (x.length >= 4 && y.length >= 4 && lev(x, y) <= 1) || (x.length >= 5 && y.length >= 5 && (x.startsWith(y) || y.startsWith(x)));
   const hit = ta.filter((x) => tb.some((y) => near(x, y))).length;
   const short = Math.min(ta.length, tb.length);
   const base = hit / Math.max(ta.length, tb.length);

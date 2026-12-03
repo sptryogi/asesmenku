@@ -32,6 +32,10 @@ ok(pickTitle([{ t: "Sigmund Freud" }, { t: "Samuel Morse" }], x => x.t, "Sigmund
 const sets = [{ id: 1, title: "Sigmund Freud", student_id: null }, { id: 2, title: "Samuel Morse", student_id: 7 }];
 ok(resolveSet(sets, 9, "Sigmund Freud (Bagian 1)").via === "title", "resolve by title");
 ok(resolveSet(sets, 7, "Samuel Morse").via === "own", "resolve own");
+ok(sameTitle("Marry Poppins", "Mary Poppins"), "typo judul Marry/Mary");
+ok(sameTitle("Marry Poppins", "Mary Poppins: Nanny Ajaib"), "typo + judul panjang");
+ok(!sameTitle("Harry Potter", "Mary Poppins"), "judul berbeda tetap beda");
+ok(!sameTitle("Sigmund Freud", "Samuel Morse"), "judul berbeda tetap beda 2");
 ok(resolveSet(sets, 8, "Habibie").set === null, "resolve none");
 ok(resolveSet(sets, 7, "").via === "own", "resolve own tanpa judul");
 ok(resolveSet(sets, 9, "").set === null, "tanpa judul & tanpa PDF sendiri");

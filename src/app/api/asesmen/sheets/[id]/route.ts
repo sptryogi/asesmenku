@@ -3,7 +3,8 @@ import { snap, total, type GradeStored } from "@/lib/assess";
 import { evaluasiOf } from "@/lib/docs";
 import { fail, guard, json, num, programOr404 } from "@/lib/http";
 import { pickExcerpts } from "@/lib/knowledge";
-import { bookBody, sheetById, toKeys, updateSheet } from "@/lib/store";
+import { pickTitle } from "@/lib/match";
+import { bookBody, booksLite, sheetById, toKeys, updateSheet } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -34,8 +35,12 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
   let grade: GradeStored = s.grade;
   let status = s.status;
 
+  let book: { id: number | null; source: "buku" | "ai" } | undefined;
   if (b.regrade) {
-    const body = s.book_id ? await bookBody(s.book_id) : null;
+    // cari ulang bukunya: buku bisa saja baru diunggah setelah lembar ini pertama kali dinilai
+    const bk = s.book_id ? { id: s.book_id } : pickTitle(await booksLite(), (x) => x.title, s.title);
+    const body = bk ? await bookBody(bk.id) : null;
+    book = { id: body ? bk!.id : null, source: body ? "buku" : "ai" };
     const r = await assessAnswers(s.level, s.title, toKeys(s.questions), answers, body ? pickExcerpts(body, s.questions, answers) : null);
     if (!r.ok) return fail(r.error, 502);
     grade = { ...r.a, total: total(r.a.butir), namaRead: s.grade.namaRead, nisRead: s.grade.nisRead, judulRead: s.grade.judulRead };
@@ -45,6 +50,6 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
     grade = { ...s.grade, butir, total: total(butir) };
   }
   if (b.confirm) status = "dikonfirmasi";
-  await updateSheet(s.id, { answers, grade, status });
+  await updateSheet(s.id, { answers, grade, status, book });
   return json({ ok: true, total: grade.total });
 });

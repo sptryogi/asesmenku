@@ -36,10 +36,11 @@ export function ocrPrompt(): string {
   return `Ini foto/scan satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor).
 Tugasmu HANYA menyalin (transkripsi/OCR) apa yang tertulis, BUKAN menilai dan BUKAN memperbaiki:
 1. Baca identitas di bagian atas kertas: NAMA murid (terpenting), LEVEL (Pemula/Madya/Mahir) bila ada, NIS dan kelas bila ada, serta judul buku. Susunan kolom bisa berbeda-beda; tulis apa adanya.
-2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis: pertahankan salah eja, salah tata bahasa, singkatan, dan kalimat yang tidak utuh. JANGAN memperbaiki ejaan, tata bahasa, atau isi, jangan melengkapi kalimat, jangan merapikan, jangan menebak maksud murid.
-3. Bagian yang tidak bisa dibaca tulis ${UNREADABLE} (jangan menebak). Jawaban kosong tulis "" (string kosong).
-4. Salin hanya jawaban murid, bukan teks soal yang sudah tercetak.
-5. Set perlu_cek=true bila foto buram/terpotong, nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
+2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, kata demi kata, huruf demi huruf: pertahankan salah eja, salah tata bahasa, singkatan, dan kalimat yang tidak utuh. JANGAN memperbaiki ejaan, tata bahasa, atau isi, jangan melengkapi kalimat, jangan merapikan.
+3. DILARANG menebak. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata yang dibaca; jawaban murid bisa salah atau tidak nyambung dengan soal, dan itu harus disalin apa adanya. Baca hanya dari goresan yang terlihat. Bila sebuah kata tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin). Jangan mengarang kalimat yang terdengar masuk akal.
+4. Jawaban kosong tulis "" (string kosong). Coretan yang dicoret murid tidak disalin.
+5. Salin hanya tulisan tangan murid. ABAIKAN semua teks cetak: teks soal, judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas, watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
+6. Set perlu_cek=true bila foto buram/terpotong, nama tidak terbaca, atau ada soal yang tidak dapat dibaca; jelaskan singkat di "alasan".
 
 Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" (urut soal 1..10):
 {"nis":"","nama":"","level":"","judul":"","jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;

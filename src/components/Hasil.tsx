@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LEVELS, type Level } from "@/lib/types";
+import { pickTitle } from "@/lib/match";
 import { Empty, LevelBadge, Notice, api, patch, toMsg, useApp, type Msg } from "./ui";
 
 type Item = { id: number; student_id: number; nis: string; name: string; kelas: string; level: Level; title: string; status: string; total: number | null; edited: boolean; has_scan: boolean; note: string | null; source: string };
@@ -31,12 +32,16 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
   const [b, setB] = useState<Src>("nilai");
   const [two, setTwo] = useState(true);
   const [full, setFull] = useState(false);
+  const ro = useApp().role !== "operator";
+  const [books, setBooks] = useState<{ id: number; title: string }[]>([]);
+  const [rg, setRg] = useState<{ i: number; n: number } | null>(null);
 
   const load = useCallback(async () => {
     const r = await api<Item[]>(`/api/asesmen/sheets?program=${programId}&week=${week}`);
     if (r.ok) setItems(r.data);
   }, [programId, week]);
   useEffect(() => { setSel(null); load(); }, [load, refreshKey]);
+  useEffect(() => { api<{ books: { id: number; title: string }[] }>("/api/buku").then((r) => r.ok && setBooks(r.data.books)); }, [refreshKey, week]);
 
   useEffect(() => {
     if (!full) return;
@@ -51,6 +56,21 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
   const idx = flat.findIndex((i) => i.id === sel);
   const dl = (kind: string, level?: string) => `/api/download?program=${programId}&week=${week}&kind=${kind}${level ? `&level=${level}` : ""}`;
 
+  // lembar yang dulu dinilai tanpa teks buku, padahal kini bukunya sudah ada di Pustaka
+  const regradable = (items ?? []).filter((i) => i.source === "ai" && pickTitle(books, (x) => x.title, i.title));
+  async function regradeAll() {
+    const list = regradable;
+    let fail = 0;
+    for (let k = 0; k < list.length; k++) {
+      setRg({ i: k + 1, n: list.length });
+      const r = await patch(`/api/asesmen/sheets/${list[k].id}`, { program: programId, regrade: true });
+      if (!r.ok) fail++;
+    }
+    setRg(null);
+    setMsg({ kind: fail ? "warn" : "ok", text: `${list.length - fail} dari ${list.length} lembar dinilai ulang memakai teks buku.` });
+    await load();
+  }
+
   if (!items) return <p className="muted">Memuat hasil…</p>;
   if (!items.length) return <Empty>Belum ada lembar yang selesai dinilai untuk minggu ke-{week}.</Empty>;
 
@@ -64,6 +84,12 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
         <div className="stat"><div className="v">{Math.round(avg * 10) / 10}</div><div className="k">Rata-rata nilai</div></div>
         <div className="stat"><div className="v">{items.filter((i) => i.status === "perlu_cek").length}</div><div className="k">Perlu dicek</div></div>
       </div>
+      {!ro && regradable.length > 0 && (
+        <div className="notice warn" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <span className="grow">{regradable.length} lembar dinilai tanpa teks buku, dan bukunya kini sudah ada di Pustaka.</span>
+          <button className="btn sm primary" disabled={!!rg} onClick={regradeAll}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang dengan buku"}</button>
+        </div>
+      )}
       <div className="card">
         <div className="row">
           <b>Unduh minggu {week}:</b>

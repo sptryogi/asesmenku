@@ -113,9 +113,9 @@ export async function upsertSheet(a: {
   return r[0].id as number;
 }
 
-export async function updateSheet(id: number, a: { answers: string[]; grade: GradeStored; status: "dinilai" | "perlu_cek" | "dikonfirmasi"; note?: string | null }): Promise<void> {
+export async function updateSheet(id: number, a: { answers: string[]; grade: GradeStored; status: "dinilai" | "perlu_cek" | "dikonfirmasi"; note?: string | null; book?: { id: number | null; source: "buku" | "ai" } }): Promise<void> {
   const q = await db();
-  await q.query(`UPDATE ak_sheets SET answers = $2::jsonb, grade = $3::jsonb, score = $4, status = $5, note = COALESCE($6, note), edited_at = now(), updated_at = now() WHERE id = $1`, [id, JSON.stringify(a.answers), JSON.stringify(a.grade), a.grade.total, a.status, a.note ?? null]);
+  await q.query(`UPDATE ak_sheets SET answers = $2::jsonb, grade = $3::jsonb, score = $4, status = $5, note = COALESCE($6, note), book_id = CASE WHEN $7::boolean THEN $8 ELSE book_id END, source = CASE WHEN $7::boolean THEN $9 ELSE source END, edited_at = now(), updated_at = now() WHERE id = $1`, [id, JSON.stringify(a.answers), JSON.stringify(a.grade), a.grade.total, a.status, a.note ?? null, !!a.book, a.book?.id ?? null, a.book?.source ?? "ai"]);
 }
 
 // ---------- rekap ----------
