@@ -135,8 +135,17 @@ export async function buildPdf(i: DocInput): Promise<Uint8Array> {
   title("Lembar Evaluasi");
   ident();
   for (const e of evaluasiLines(i)) { text(e.label, { f: bold, size: 11.5, gap: 2 }); text(e.text, { gap: 12 }); }
-  title("Transkrip Asli (hasil OCR)");
-  for (const k of i.keys) text(`${k.no}. ${i.ocrAnswers[k.no - 1]?.trim() || "(kosong)"}`, { gap: 5 });
+  const qaPage = (judul: string, ans: string[]) => {
+    page = pdf.addPage([W, H]); y = H - M;
+    title(judul);
+    ident();
+    for (const k of i.keys) {
+      text(`${k.no}. ${k.question}`, { f: bold, gap: 2 });
+      text(ans[k.no - 1]?.trim() || "(kosong)", { indent: 10, gap: 10 });
+    }
+  };
+  qaPage("Transkrip Asli (hasil OCR)", i.ocrAnswers);
+  qaPage("Transkrip Hasil Perbaikan", i.answers);
   return pdf.save();
 }
 
