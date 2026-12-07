@@ -79,7 +79,7 @@ export default function RekapTab() {
           ) : (
             <a className="btn" aria-disabled={!d?.rows.length} href={`/api/rekap/report?program=${program.id}&type=akumulasi&from=${a}&to=${b}${lv ? `&level=${lv}` : ""}`}>Report akumulasi M{a}-M{b}</a>
           )}
-          <a className="btn" href={`/api/rekap/report?program=${program.id}&type=akhir${lv ? `&level=${lv}` : ""}`}>Report akhir program</a>
+          {(mode === "akumulasi" || a === program.week_to) && <a className="btn" href={`/api/rekap/report?program=${program.id}&type=akhir${lv ? `&level=${lv}` : ""}`}>Report akhir program</a>}
         </div>
         <p className="small muted" style={{ marginTop: 6 }}>Report minggu: ringkasan kelas + lembar lengkap tiap murid. Akumulasi/akhir: grafik progres, tren, dan detail per murid.</p>
       </div>
