@@ -1,5 +1,5 @@
 import { assessAnswers } from "@/lib/grader";
-import { snap, total, type GradeStored } from "@/lib/assess";
+import { ASPEK_ORDER, ASPEK_SOAL, UNREADABLE, snap, total, type GradeStored } from "@/lib/assess";
 import { evaluasiOf } from "@/lib/docs";
 import { fail, guard, json, num, programOr404 } from "@/lib/http";
 import { pickExcerpts } from "@/lib/knowledge";
@@ -85,8 +85,10 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
     grade = { ...r.a, total: total(r.a.butir), namaRead: s.grade.namaRead, nisRead: s.grade.nisRead, judulRead: s.grade.judulRead };
     status = fb.warn ? "perlu_cek" : "dinilai";
   } else if (Array.isArray(b.scores) && b.scores.length === 10) {
-    const butir = s.grade.butir.map((x, i) => ({ ...x, skor: snap(b.scores![i]) }));
-    grade = { ...s.grade, butir, total: total(butir) };
+    // Nilai manual = guru sudah memeriksa: "ditahan" dicabut untuk soal yang jawabannya tidak lagi memuat [tidak terbaca].
+    const butir = s.grade.butir.map((x, i) => ({ ...x, skor: snap(b.scores![i]), tahan: answers[i]?.includes(UNREADABLE) ?? false }));
+    const aspek = Object.fromEntries(ASPEK_ORDER.map((k) => [k, { ...s.grade!.aspek[k], tahan: butir.filter((x) => x.tahan && ASPEK_SOAL[k].includes(x.no)).map((x) => x.no) }])) as GradeStored["aspek"];
+    grade = { ...s.grade, butir, aspek, total: total(butir) };
   }
   if (b.confirm) status = "dikonfirmasi";
   await updateSheet(s.id, { answers, grade, status, book, note });

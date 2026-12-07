@@ -2,7 +2,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { ASPEK_LABEL, ASPEK_ORDER, aspekScore, catatan, nameOk, type AspekKey } from "./assess";
 import { ascii, buildPdf, toDocInput } from "./docs";
-import { scanOf, sheetsOfWeek, type SheetFull } from "./store";
+import { bookBody, evidenceTokens, scanOf, sheetsOfWeek, type SheetFull } from "./store";
 
 export type ReportKind = "minggu" | "akumulasi" | "akhir";
 const W = 595.28, H = 841.89, M = 48, MAXW = W - 2 * M;
@@ -184,6 +184,26 @@ export async function buildReport(a: { programId: number; programName: string; f
     d.text("Konfirmasikan nama sebelum menghubungkan hasil dengan NIS. Baca ulang bagian yang ditahan dari scan asli. Jika tetap tidak jelas, gunakan scan ulang atau konfirmasi jawaban murid; jangan mengganti ketidakjelasan dengan nilai nol.", { size: 9.5, gap: 10 });
     if (!notes.length) d.text("Tidak ada lembar yang memerlukan catatan khusus.", { size: 9.5, color: grey });
     for (const n of notes) { d.need(40); d.text(`${n.s.nis} - ${n.s.name}`, { b: true, size: 10, gap: 1 }); d.text(n.text, { size: 9.5, gap: 8 }); }
+    // acuan teks buku: potongan isi buku yang dipakai menilai lembar minggu ini
+    d.add();
+    d.h2("Acuan teks buku");
+    d.text("Potongan berikut berasal dari teks buku di Pustaka yang digunakan memeriksa isi jawaban. Tanda ... menunjukkan potongan konteks, bukan kalimat baru. Contoh jawaban terbuka pada laporan bukan satu-satunya jawaban yang diterima.", { size: 9.5, gap: 10 });
+    const seen = new Set<string>();
+    for (const s of ss) {
+      const key = s.book_id ? `b${s.book_id}` : `t${s.title}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      d.need(60);
+      if (!s.book_id) { d.text(`${s.title || "-"}`, { b: true, size: 10.5, gap: 1 }); d.text("Teks buku tidak ada di Pustaka; penilaian memakai pengetahuan AI, jadi detail jawaban perlu dicek guru.", { size: 9.5, gap: 8 }); continue; }
+      d.text(`${s.book_title || s.title} | NLB-${String(s.book_id).padStart(4, "0")}`, { b: true, size: 10.5, gap: 2 });
+      const body = (await bookBody(s.book_id)) ?? "";
+      const low = body.toLowerCase(), toks = evidenceTokens(s.title, s.questions);
+      const spots: number[] = [];
+      for (const t of toks) { const p = low.indexOf(t.toLowerCase()); if (p >= 0 && spots.every((q) => Math.abs(q - p) > 600)) spots.push(p); if (spots.length >= 2) break; }
+      if (!spots.length) spots.push(0);
+      for (const p of spots) { const st = Math.max(0, p - 120); d.text(`"${st > 0 ? "..." : ""}${body.slice(st, st + 380).replace(/\s+/g, " ").trim()}..."`, { size: 9, color: grey, gap: 5 }); }
+      d.y -= 4;
+    }
   } else {
     const wk = weeks.map((_, i) => mean(nz(all[i].map((s) => s.score))));
     const got = nz(wk);
