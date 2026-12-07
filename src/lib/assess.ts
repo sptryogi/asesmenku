@@ -13,6 +13,15 @@ export type Key = { no: number; question: string };
 
 export const ASPEK_LABEL: Record<AspekKey, string> = { substansi: "Substansi", tata_bahasa: "Tata bahasa", berpikir_kritis: "Berpikir kritis" };
 export const ASPEK_ORDER: AspekKey[] = ["substansi", "tata_bahasa", "berpikir_kritis"];
+/** Kelompok soal per aspek (ubah di sini bila susunan soal berbeda). */
+export const ASPEK_SOAL: Record<AspekKey, number[]> = { substansi: [1, 2, 3], tata_bahasa: [4, 5, 6, 7], berpikir_kritis: [8, 9, 10] };
+export const ASPEK_NOMOR: Record<AspekKey, string> = { substansi: "1-3", tata_bahasa: "4-7", berpikir_kritis: "8-10" };
+/** Skor aspek 0-100 = jumlah skor butir / (10 x jumlah butir) x 100. null = ditahan (ada butir belum terbaca). */
+export function aspekScore(butir: { no: number; skor: number; tahan: boolean }[], k: AspekKey): number | null {
+  const bs = butir.filter((b) => ASPEK_SOAL[k].includes(b.no));
+  if (!bs.length || bs.some((b) => b.tahan)) return null;
+  return Math.round((bs.reduce((a, b) => a + b.skor, 0) / (10 * bs.length)) * 1000) / 10;
+}
 export const UNREADABLE = "[tidak terbaca]";
 
 /** Skor hanya boleh 0, 5, atau 10. */
@@ -127,18 +136,29 @@ export function assessPrompt(level: string, title: string, keys: Key[], answers:
 
 ${acuan}
 
-Setiap jawaban dinilai dari tiga aspek sekaligus:
-- Substansi: ketepatan dan kelengkapan isi jawaban terhadap buku.
-- Tata bahasa: kejelasan kalimat, pilihan kata, huruf kapital, tanda baca (disesuaikan dengan level murid; jangan menurunkan nilai substansi hanya karena ejaan).
-- Berpikir kritis: penalaran, alasan, kaitan dengan buku, dan sudut pandang sendiri (terutama pada soal pendapat/refleksi).
-Skor tiap soal HANYA 0, 5, atau 10:
-- 10 = substansi tepat dan cukup lengkap, kalimat dapat dipahami; untuk soal pendapat/refleksi ada alasan yang jelas dan berkaitan dengan buku.
-- 5 = sebagian benar atau kurang lengkap; atau isi benar tetapi alasannya lemah / kalimat sulit dipahami.
-- 0 = salah, kosong, tidak relevan, atau tidak terbaca.
-Soal faktual (siapa, apa, berapa, sebutkan): utamakan substansi. Soal pendapat/refleksi (menurutmu, jelaskan alasannya): tidak ada jawaban benar-salah mutlak; nilai kejelasan alasan dan kaitannya dengan buku.
+Soal dikelompokkan menurut aspek, dan tiap kelompok punya rubrik sendiri. Skor tiap soal HANYA 0, 5, atau 10.
+
+A. Soal SUBSTANSI (soal 1-3):
+- 10 = jawaban benar dan sesuai dengan pertanyaan.
+- 5 = jawaban benar, tetapi ada salah tulis atau salah eja.
+- 0 = jawaban tidak benar.
+- 0 = jawaban kosong.
+
+B. Soal TATA BAHASA (soal 4-7):
+- 10 = jawaban benar, ejaan benar, dan tanda baca benar.
+- 5 = jawaban benar dengan maksimum 2 kesalahan ejaan dan/atau tanda baca.
+- 0 = jawaban salah karena kesalahan huruf/tanda baca/ejaan 3 kali atau lebih.
+
+C. Soal BERPIKIR MANDIRI / KRITIS (soal 8-10):
+- 10 = jawaban menjawab substansi pertanyaan dan disertai alasan atau penjelasan.
+- 5 = jawaban menjawab substansi pertanyaan, tetapi tanpa alasan atau penjelasan.
+- 0 = jawaban tidak menjawab substansi pertanyaan.
+- 0 = jawaban kosong.
+
+Rubrik di atas yang menentukan skor; keterangan level murid hanya membantu menimbang ketika ragu. Soal 8-10 tidak punya jawaban benar-salah mutlak: nilai apakah substansi dijawab dan ada alasannya. Ejaan tidak menurunkan skor soal substansi lebih dari 5 dan tidak memengaruhi soal 8-10.
 Jawaban yang mengandung ${UNREADABLE}: beri skor 0 dan tahan=true (bukti belum pasti, bukan jawaban kosong).
 
-Setelah itu isi evaluasi tiga aspek dengan menyebut NOMOR soal. Tiap aspek: "kuat" (nomor dengan bukti kuat), "perbaikan" (nomor yang perlu diperbaiki), "tahan" (nomor yang belum bisa dinilai pasti karena tidak terbaca), "saran" (1-2 kalimat arahan latihan untuk murid, bahasa Indonesia sederhana).
+Setelah itu isi evaluasi tiga aspek dengan menyebut NOMOR soal. Isi tiap aspek hanya dengan nomor soal dari kelompoknya (substansi 1-3, tata_bahasa 4-7, berpikir_kritis 8-10). Tiap aspek: "kuat" (nomor dengan bukti kuat), "perbaikan" (nomor yang perlu diperbaiki), "tahan" (nomor yang belum bisa dinilai pasti karena tidak terbaca), "saran" (1-2 kalimat arahan latihan untuk murid, bahasa Indonesia sederhana).
 
 ${blok}
 
@@ -190,7 +210,11 @@ export function parseAssessment(text: string, answers: string[]): Assessment | n
     return { no: i + 1, skor: b ? snap(b.skor) : 0, komentar: String(b?.komentar ?? (b ? "" : "Tidak dinilai model.")).trim().slice(0, 160), tahan: unread || b?.tahan === true || !b };
   });
   const a = (j.aspek ?? {}) as Record<string, unknown>;
-  return { butir, aspek: { tata_bahasa: aspek(a.tata_bahasa), substansi: aspek(a.substansi), berpikir_kritis: aspek(a.berpikir_kritis) }, total: butir.reduce((s, x) => s + x.skor, 0) };
+  const grp = (k: AspekKey): Aspek => {
+    const x = aspek(a[k]), g = ASPEK_SOAL[k], inG = (n: number) => g.includes(n);
+    return { kuat: x.kuat.filter(inG), perbaikan: x.perbaikan.filter(inG), tahan: butir.filter((b) => b.tahan && inG(b.no)).map((b) => b.no), saran: x.saran };
+  };
+  return { butir, aspek: { tata_bahasa: grp("tata_bahasa"), substansi: grp("substansi"), berpikir_kritis: grp("berpikir_kritis") }, total: butir.reduce((s, x) => s + x.skor, 0) };
 }
 
 export const total = (b: { skor: number }[]) => b.reduce((s, x) => s + x.skor, 0);

@@ -7,6 +7,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const scanImg = async (programId: number, id: number) => {
+  const sc = await scanOf(programId, id);
+  return sc ? { bytes: new Uint8Array(Buffer.from(sc.b64, "base64")), type: sc.type } : null;
+};
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 async function* entriesOf(s: SheetFull, root: { asli?: string; hasil?: string; pdf?: string }): AsyncGenerator<ZipEntry> {
@@ -19,9 +23,9 @@ async function* entriesOf(s: SheetFull, root: { asli?: string; hasil?: string; p
   if (!di) return;
   if (root.hasil) {
     for (const n of [1, 2, 3, 4] as const) yield { name: `${root.hasil}/${s.level}/${nm}/${FILE_NAMES[n - 1]}`, data: await buildDocx(di, n) };
-    yield { name: `${root.hasil}/${s.level}/${nm}/${nm}.pdf`, data: await buildPdf(di) };
+    yield { name: `${root.hasil}/${s.level}/${nm}/${nm}.pdf`, data: await buildPdf(di, await scanImg(s.program_id, s.id)) };
   }
-  if (root.pdf) yield { name: `${root.pdf}/${s.level}/${nm}.pdf`, data: await buildPdf(di) };
+  if (root.pdf) yield { name: `${root.pdf}/${s.level}/${nm}.pdf`, data: await buildPdf(di, await scanImg(s.program_id, s.id)) };
 }
 
 /**
@@ -47,13 +51,13 @@ export const GET = guard(async (req: Request) => {
     const di = toDocInput(s);
     if (!di) return fail("Lembar belum selesai dinilai.", 409);
     if (file === "1" || file === "2" || file === "3" || file === "4") return fileResponse(await buildDocx(di, Number(file) as 1 | 2 | 3 | 4), `${nm}_${FILE_NAMES[Number(file) - 1]}`, DOCX);
-    if (file === "pdf") return fileResponse(await buildPdf(di), `${nm}.pdf`, "application/pdf");
+    if (file === "pdf") return fileResponse(await buildPdf(di, await scanImg(p.id, s.id)), `${nm}.pdf`, "application/pdf");
     // full: semua berkas satu murid (scan asli + 4 docx + PDF)
     return zipResponse(`${nm}_Minggu${s.week}_lengkap.zip`, async function* () {
       const sc = await scanOf(p.id, s.id);
       if (sc) yield { name: `Asli/${nm}.${EXT[sc.type] ?? "jpg"}`, data: new Uint8Array(Buffer.from(sc.b64, "base64")) };
       for (const n of [1, 2, 3, 4] as const) yield { name: `Hasil/${FILE_NAMES[n - 1]}`, data: await buildDocx(di, n) };
-      yield { name: `Hasil/${nm}.pdf`, data: await buildPdf(di) };
+      yield { name: `Hasil/${nm}.pdf`, data: await buildPdf(di, await scanImg(p.id, s.id)) };
     });
   }
 

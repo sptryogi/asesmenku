@@ -1,7 +1,7 @@
 // Berkas hasil asesmen per murid: 4 docx (transkrip OCR, jawaban editable, penilaian pulpen merah, evaluasi) + 1 PDF ringkas.
 import { AlignmentType, BorderStyle, Document, Packer, Paragraph, TextRun } from "docx";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { ASPEK_LABEL, ASPEK_ORDER, aspekText, catatan, type GradeStored, type Key } from "./assess";
+import { ASPEK_LABEL, ASPEK_NOMOR, ASPEK_ORDER, aspekScore, aspekText, catatan, type GradeStored, type Key } from "./assess";
 import type { SheetFull } from "./store";
 
 export type DocInput = {
@@ -83,9 +83,12 @@ export async function buildDocx(i: DocInput, which: 1 | 2 | 3 | 4): Promise<Uint
 }
 
 // ---------- PDF ringkas (penilaian + evaluasi + transkrip asli) ----------
-const ascii = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E]/g, "?");
+export const ascii = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E]/g, "?");
 
-export async function buildPdf(i: DocInput): Promise<Uint8Array> {
+export type ScanImg = { bytes: Uint8Array; type: string };
+
+/** 5 halaman: hasil penilaian, lembar evaluasi, transkrip OCR asli, transkrip perbaikan, lembar asli (scan). */
+export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   const font = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -132,9 +135,34 @@ export async function buildPdf(i: DocInput): Promise<Uint8Array> {
     text(`Nilai ${b.skor}/10${b.tahan ? " (ditahan)" : ""}${b.komentar ? ` - ${b.komentar}` : ""}`, { f: bold, color: red, size: 10, indent: 10, gap: 10 });
   }
   page = pdf.addPage([W, H]); y = H - M;
-  title("Lembar Evaluasi");
+  const navy = rgb(0.09, 0.25, 0.35);
+  const h2 = (t: string) => { need(30); y -= 8; page.drawText(ascii(t), { x: M, y: y - 12, size: 13, font: bold, color: navy }); y -= 22; };
+  page.drawText("Lembar Evaluasi", { x: M, y: y - 20, size: 24, font: bold, color: navy }); y -= 40;
   ident();
-  for (const e of evaluasiLines(i)) { text(e.label, { f: bold, size: 11.5, gap: 2 }); text(e.text, { gap: 12 }); }
+  y -= 14;
+  // tabel aspek: Aspek | Nomor yang dinilai | Skor / 100
+  const cols = [M + 8, M + 190, M + 400], rowH = 22;
+  page.drawRectangle({ x: M, y: y - 6, width: MAXW, height: rowH, color: navy });
+  ["Aspek", "Nomor yang dinilai", "Skor / 100"].forEach((h, c) => page.drawText(h, { x: cols[c], y: y, size: 10, font: bold, color: rgb(1, 1, 1) }));
+  y -= rowH;
+  (["tata_bahasa", "substansi", "berpikir_kritis"] as const).forEach((k, n) => {
+    if (n % 2) page.drawRectangle({ x: M, y: y - 6, width: MAXW, height: rowH, color: rgb(0.93, 0.96, 0.97) });
+    const sc = aspekScore(i.grade.butir, k);
+    page.drawText(ascii(ASPEK_LABEL[k]), { x: cols[0], y, size: 10, font });
+    page.drawText(ASPEK_NOMOR[k], { x: cols[1], y, size: 10, font });
+    page.drawText(sc === null ? "Ditahan" : String(sc), { x: cols[2], y, size: 10, font: bold, color: sc === null ? grey : ink });
+    y -= rowH;
+  });
+  y -= 8;
+  h2("Dasar penilaian");
+  text("Setiap soal diberi skor 0, 5, atau 10. Skor aspek = jumlah skor soal pada aspek itu / (10 x jumlah soal aspek) x 100. Tiga aspek dilaporkan terpisah; nilai total (0-100) adalah jumlah skor 10 soal.", { size: 9.5, gap: 4 });
+  text("Substansi (soal 1-3): 10 jawaban benar sesuai pertanyaan; 5 benar tetapi ada salah tulis/salah eja; 0 tidak benar atau kosong.", { size: 9.5, gap: 4 });
+  text("Tata bahasa (soal 4-7): 10 jawaban benar, ejaan dan tanda baca benar; 5 benar dengan maksimum 2 salah eja/tanda baca; 0 salah karena kesalahan huruf, tanda baca, atau ejaan 3 kali atau lebih.", { size: 9.5, gap: 4 });
+  text("Berpikir mandiri (soal 8-10): 10 menjawab substansi disertai alasan/penjelasan; 5 menjawab substansi tanpa alasan; 0 tidak menjawab substansi atau kosong.", { size: 9.5, gap: 8 });
+  const ev = evaluasiLines(i);
+  for (const k of ["tata_bahasa", "substansi", "berpikir_kritis"] as const) { h2(ASPEK_LABEL[k]); text(aspekText(i.grade.aspek[k]), { size: 10, gap: 6 }); }
+  h2("Catatan pembacaan dan acuan");
+  text(ev[ev.length - 1].text, { size: 10, gap: 6 });
   const qaPage = (judul: string, ans: string[]) => {
     page = pdf.addPage([W, H]); y = H - M;
     title(judul);
@@ -146,6 +174,15 @@ export async function buildPdf(i: DocInput): Promise<Uint8Array> {
   };
   qaPage("Transkrip Asli (hasil OCR)", i.ocrAnswers);
   qaPage("Transkrip Hasil Perbaikan", i.answers);
+  page = pdf.addPage([W, H]); y = H - M;
+  title("Lembar Asli (scan)");
+  ident();
+  let img: Awaited<ReturnType<typeof pdf.embedJpg>> | null = null;
+  try { if (scan) img = /png/i.test(scan.type) ? await pdf.embedPng(scan.bytes) : await pdf.embedJpg(scan.bytes); } catch { img = null; }
+  if (img) {
+    const sc = Math.min(MAXW / img.width, (y - M) / img.height);
+    page.drawImage(img, { x: M + (MAXW - img.width * sc) / 2, y: y - img.height * sc, width: img.width * sc, height: img.height * sc });
+  } else text(scan ? "Format gambar scan tidak dapat ditampilkan di PDF." : "Lembar asli tidak tersimpan.", { color: grey });
   return pdf.save();
 }
 

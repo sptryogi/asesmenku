@@ -14,6 +14,7 @@ export default function RekapTab() {
   const [from, setFrom] = useState(1);
   const [to, setTo] = useState(1);
   const [zero, setZero] = useState(false);
+  const [asli, setAsli] = useState(true);
   const [lv, setLv] = useState("");
   const [d, setD] = useState<RekapData | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
@@ -68,6 +69,19 @@ export default function RekapTab() {
           <a className={`btn ${d?.rows.length ? "primary" : ""}`} aria-disabled={!d?.rows.length} href={`/api/rekap/download?${qs}&format=xlsx`}>Unduh Excel</a>
           <a className="btn" aria-disabled={!d?.rows.length} href={`/api/rekap/download?${qs}&format=pdf`}>Unduh PDF</a>
         </div>
+        <div className="row" style={{ marginTop: 12 }}>
+          <b className="small">Report PDF</b>
+          {mode === "minggu" ? (
+            <>
+              <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={asli} onChange={(e) => setAsli(e.target.checked)} /> Sertakan lembar asli</label>
+              <a className="btn" aria-disabled={!d?.rows.length} href={`/api/rekap/report?program=${program.id}&type=minggu&week=${a}${asli ? "&asli=1" : ""}${lv ? `&level=${lv}` : ""}`}>Report minggu {a}</a>
+            </>
+          ) : (
+            <a className="btn" aria-disabled={!d?.rows.length} href={`/api/rekap/report?program=${program.id}&type=akumulasi&from=${a}&to=${b}${lv ? `&level=${lv}` : ""}`}>Report akumulasi M{a}-M{b}</a>
+          )}
+          <a className="btn" href={`/api/rekap/report?program=${program.id}&type=akhir${lv ? `&level=${lv}` : ""}`}>Report akhir program</a>
+        </div>
+        <p className="small muted" style={{ marginTop: 6 }}>Report minggu: ringkasan kelas + lembar lengkap tiap murid. Akumulasi/akhir: grafik progres, tren, dan detail per murid.</p>
       </div>
       <Notice m={msg} />
       {d && d.rows.length > 0 ? (
