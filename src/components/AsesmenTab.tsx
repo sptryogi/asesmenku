@@ -336,7 +336,7 @@ export default function AsesmenTab() {
                 <div className="row" style={{ marginTop: 4 }}>
                   <select className="input sm" style={{ maxWidth: 260 }} defaultValue="" aria-label="Pilih murid untuk lembar ini" onChange={async (e) => { if (e.target.value) { await post("/api/asesmen/queue", { program: prg.id, week: wk, action: "retry", item: f.id, student: Number(e.target.value) }); pollQueue(); } }}>
                     <option value="">Ini milik murid… (pilih)</option>
-                    {studs.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {[...studs].sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" })).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                   <button className="btn sm" onClick={async () => { await post("/api/asesmen/queue", { program: prg.id, week: wk, action: "retry", item: f.id }); pollQueue(); }}>Coba lagi</button>
                   <button className="btn sm danger" onClick={async () => { await post("/api/asesmen/queue", { program: prg.id, week: wk, action: "drop", item: f.id }); pollQueue(); }}>Buang</button>

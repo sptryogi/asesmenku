@@ -11,6 +11,10 @@ export default function MuridTab() {
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState("");
   const [lv, setLv] = useState("");
+  const [ord, setOrd] = useState<"nis" | "nama">("nis");
+  const [drv, setDrv] = useState(false);
+  const [pick, setPick] = useState<{ path: string; url: string; files: { id: string; name: string; size: number }[] } | null>(null);
+  useEffect(() => { api<{ on: boolean }>("/api/drive/list").then((r) => setDrv(!!(r.ok && r.data.on))); }, []);
   const file = useRef<HTMLInputElement>(null);
   const [nw, setNw] = useState({ nis: "", name: "", kelas: "", level: "Pemula" });
 
@@ -23,8 +27,9 @@ export default function MuridTab() {
 
   const shown = useMemo(() => {
     const f = q.trim().toLowerCase();
-    return rows.filter((s) => (!lv || s.level === lv) && (!f || s.name.toLowerCase().includes(f) || s.nis.toLowerCase().includes(f) || s.kelas.toLowerCase().includes(f)));
-  }, [rows, q, lv]);
+    const l = rows.filter((s) => (!lv || s.level === lv) && (!f || s.name.toLowerCase().includes(f) || s.nis.toLowerCase().includes(f) || s.kelas.toLowerCase().includes(f)));
+    return l.sort((a, b) => (ord === "nama" ? a.name.localeCompare(b.name, "id", { sensitivity: "base" }) || a.nis.localeCompare(b.nis, "id", { numeric: true }) : a.nis.localeCompare(b.nis, "id", { numeric: true })));
+  }, [rows, q, lv, ord]);
 
   if (!program) return <Empty>Buat program dulu di tab <button className="btn sm" onClick={() => go("program")}>Program</button></Empty>;
 
@@ -62,10 +67,38 @@ export default function MuridTab() {
         <p>Unggah Excel dengan kolom NIS, Nama Murid, Kelas, dan Level (Pemula / Madya / Mahir). Nama kolom tidak harus persis sama.</p>
       </div>
       <Notice m={msg} onClose={() => setMsg(null)} />
+      {pick && (
+        <div className="card" role="dialog" aria-label="Excel murid di Drive">
+          <div className="row between"><b>Excel di folder Admin ({pick.files.length})</b><a className="small" href={pick.url} target="_blank" rel="noreferrer">Buka folder di Drive ↗</a></div>
+          <div className="small muted">{pick.path}</div>
+          {!pick.files.length && <p className="small">Belum ada file Excel (.xlsx / Google Sheets) di folder itu. Taruh file murid di sana, lalu tutup dan buka lagi.</p>}
+          <ul style={{ listStyle: "none", padding: 0, margin: "8px 0" }}>
+            {pick.files.map((f) => (
+              <li key={f.id} className="row" style={{ marginBottom: 4 }}>
+                <span className="grow small">{f.name}</span>
+                <button className="btn sm primary" disabled={busy} onClick={async () => {
+                  setBusy(true); setMsg({ kind: "info", text: "Mengambil dari Drive…" });
+                  try {
+                    const x = await fetch(`/api/drive/file?program=${program.id}&kind=admin&id=${f.id}`);
+                    if (!x.ok) throw new Error();
+                    const b = await x.blob(); setPick(null); setBusy(false);
+                    await upload(new File([b], f.name.endsWith(".xlsx") ? f.name : `${f.name}.xlsx`));
+                  } catch { setBusy(false); setMsg({ kind: "err", text: "Gagal mengambil file dari Drive." }); }
+                }}>Pakai</button>
+              </li>
+            ))}
+          </ul>
+          <button className="btn" onClick={() => setPick(null)}>Tutup</button>
+        </div>
+      )}
       <div className="card">
         <div className="row">
           <input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           <button className="btn primary" disabled={busy} onClick={() => file.current?.click()}>{busy ? "Mengunggah…" : "Unggah Excel murid"}</button>
+          {drv && <button className="btn primary" disabled={busy} onClick={async () => {
+            setBusy(true); const r = await api<{ path: string; folderUrl: string; files: { id: string; name: string; size: number }[] }>(`/api/drive/list?program=${program.id}&kind=admin`); setBusy(false);
+            if (!r.ok) setMsg(toMsg(r)); else setPick({ path: r.data.path, url: r.data.folderUrl, files: r.data.files });
+          }}>Ambil Excel dari Drive</button>}
           <a className="btn" href="/api/template?kind=murid">Unduh template</a>
           {rows.length > 0 && (
             <button className="btn danger" onClick={async () => {
@@ -99,6 +132,10 @@ export default function MuridTab() {
             <select className="input" style={{ width: 150 }} value={lv} onChange={(e) => setLv(e.target.value)} aria-label="Filter level">
               <option value="">Semua level</option>
               {LEVELS.map((l) => <option key={l}>{l}</option>)}
+            </select>
+            <select className="input" style={{ width: 150 }} value={ord} onChange={(e) => setOrd(e.target.value as "nis" | "nama")} aria-label="Urutan">
+              <option value="nis">Urut NIS</option>
+              <option value="nama">Urut abjad nama</option>
             </select>
             <span className="small muted">{shown.length} ditampilkan</span>
           </div>

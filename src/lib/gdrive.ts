@@ -23,7 +23,7 @@ async function token(): Promise<string> {
     body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, refresh_token: process.env.GOOGLE_REFRESH_TOKEN!, grant_type: "refresh_token" }),
   });
   const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
-  if (!r.ok || !j.access_token) throw new Error(`Token Google gagal: ${j.error_description ?? r.status}`);
+  if (!r.ok || !j.access_token) throw new Error(`Token Google gagal (${(j as { error?: string }).error ?? r.status}): ${j.error_description ?? ""}${(j as { error?: string }).error === "invalid_grant" ? " — refresh token kedaluwarsa/dicabut; buat ulang di OAuth Playground lalu ganti GOOGLE_REFRESH_TOKEN di Vercel (lihat README)." : ""}`);
   tok = { v: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
   return tok.v;
 }
@@ -127,10 +127,22 @@ export async function listScans(program: string, week: number, level: string) {
   const folder = await g(`${API}/files/${id}?fields=webViewLink&${FL}`).then((x) => x.json()).catch(() => ({})) as { webViewLink?: string };
   return { folderId: id, folderUrl: folder.webViewLink ?? `https://drive.google.com/drive/folders/${id}`, files: ((await r.json()) as { files: DF[] }).files };
 }
+const SHEET = "application/vnd.google-apps.spreadsheet";
+/** Excel murid: SEKOLAH/{Program}/Admin (xlsx, atau Google Sheets yang diekspor ke xlsx). */
+export async function listAdmin(program: string) {
+  const id = await ensureFolder([clean(program), "Admin"]);
+  const q = `'${id}' in parents and trashed=false and (mimeType='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType='${SHEET}')`;
+  const r = await g(`${API}/files?q=${encodeURIComponent(q)}&orderBy=name&pageSize=100&fields=files(id,name,mimeType,size)&${FL}`);
+  if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const folder = await g(`${API}/files/${id}?fields=webViewLink&${FL}`).then((x) => x.json()).catch(() => ({})) as { webViewLink?: string };
+  return { folderId: id, folderUrl: folder.webViewLink ?? `https://drive.google.com/drive/folders/${id}`, files: ((await r.json()) as { files: DF[] }).files };
+}
 /** Unduh isi satu file, hanya bila memang berada di folder yang dimaksud (mencegah membaca file Drive lain). */
 export async function openScan(folderId: string, fileId: string): Promise<Response | null> {
-  const m = await g(`${API}/files/${encodeURIComponent(fileId)}?fields=parents&${FL}`);
-  if (!m.ok || !((await m.json()) as DF).parents?.includes(folderId)) return null;
+  const m = await g(`${API}/files/${encodeURIComponent(fileId)}?fields=parents,mimeType&${FL}`);
+  const meta = m.ok ? ((await m.json()) as DF) : null;
+  if (!meta?.parents?.includes(folderId)) return null;
+  if (meta.mimeType === SHEET) return g(`${API}/files/${encodeURIComponent(fileId)}/export?mimeType=${encodeURIComponent("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}`);
   return g(`${API}/files/${encodeURIComponent(fileId)}?alt=media&${FL}`);
 }
 

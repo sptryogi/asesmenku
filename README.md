@@ -120,3 +120,7 @@ Berkas diberi nama tetap, jadi **Nilai ulang / edit di aplikasi otomatis menimpa
 Tanpa variabel itu, tombol upload kembali ke pemilih file di komputer dan tidak ada salinan Drive.
 
 Catatan privasi: tautan "anyone with the link - editor" berarti siapa pun yang memegang tautan folder dapat melihat, mengubah, dan menghapus data murid (nama, nilai, scan). Pertimbangkan membatasinya ke akun tertentu; aplikasi tetap bekerja karena memakai akun pemilik.
+
+**Token kedaluwarsa (7 hari)?** Client ID dan Client secret **tidak berubah** saat aplikasi di-publish. Yang perlu dibuat ulang hanya *refresh token*, **sekali** setelah status aplikasi menjadi *In production*: ulangi langkah 4 (OAuth Playground), ganti `GOOGLE_REFRESH_TOKEN` di Vercel, Redeploy. Token yang dibuat sebelum publish tetap kedaluwarsa 7 hari. Setelah itu token tidak kedaluwarsa sendiri; ia baru mati bila akses aplikasi dicabut di akun Google, atau tidak dipakai 6 bulan. Bila terjadi, pesan galat aplikasi menyebut "refresh token kedaluwarsa/dicabut" dan langkahnya sama.
+
+**Excel murid dari Drive:** taruh file .xlsx (atau Google Sheets) di `SEKOLAH/{Program}/Admin`, lalu di tab Murid klik **Ambil Excel dari Drive**.
