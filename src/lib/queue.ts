@@ -6,7 +6,8 @@ import { nameOk, total } from "./assess";
 import { fileNames, looseStudent, matchStudent, sameTitle } from "./match";
 import { pickExcerpts } from "./knowledge";
 import { resolveSet } from "./soalparse";
-import { bookBody, findBookFor, nearBooks, setsOfWeek, toKeys, upsertSheet } from "./store";
+import { bookBody, findBookFor, getProgram, nearBooks, setsOfWeek, sheetByStudent, toKeys, upsertSheet } from "./store";
+import { driveOn, syncSheet } from "./gdrive";
 import type { Ocr } from "./assess";
 import { scanQuestions } from "./soalparse";
 import type { Level } from "./types";
@@ -38,6 +39,15 @@ export async function pendingCount(): Promise<number> {
 
 type Item = { id: number; program_id: number; week: number; student_id: number | null; image_b64: string; media_type: string; attempts: number; label: string | null };
 type Outcome = { status: "selesai" | "perlu_cek" | "gagal" | "ulang"; student?: number; score?: number; note: string };
+
+/** Salin lembar yang baru dinilai ke Google Drive (bila terhubung). Gagal/lambat tidak menghambat antrean. */
+async function driveSync(programId: number, week: number, studentId: number): Promise<void> {
+  if (!driveOn()) return;
+  try {
+    const [p, s] = await Promise.all([getProgram(programId), sheetByStudent(programId, week, studentId)]);
+    if (p && s) await Promise.race([syncSheet(p.name, s), new Promise((_, rej) => setTimeout(() => rej(new Error("batas waktu")), 20_000))]);
+  } catch (e) { console.error("Drive sync:", e); }
+}
 
 async function gradeItem(it: Item): Promise<Outcome> {
   const q = await db();
@@ -155,6 +165,7 @@ export async function runQueue(budgetMs: number): Promise<boolean> {
             console.error("Antrean gagal:", e);
             r = { status: it.attempts < MAX_TRY ? "ulang" : "gagal", note: "Kesalahan sistem saat menilai." };
           }
+          if (r.student && (r.status === "selesai" || r.status === "perlu_cek")) await driveSync(it.program_id, it.week, r.student);
           if (r.status === "ulang") await q.query(`UPDATE ak_queue SET status = 'menunggu', note = $2 WHERE id = $1`, [it.id, r.note]);
           else
             // gambar dibuang setelah selesai (sudah tersalin ke lembar hasil); yang gagal disimpan agar bisa diproses ulang

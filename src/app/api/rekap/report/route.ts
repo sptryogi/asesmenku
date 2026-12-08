@@ -1,6 +1,7 @@
 import { fail, guard, num, programOr404 } from "@/lib/http";
 import { buildReport, type ReportKind } from "@/lib/report";
 import { safe } from "@/lib/docs";
+import { bg, putRekap } from "@/lib/gdrive";
 import { fileResponse } from "@/lib/zip";
 
 export const dynamic = "force-dynamic";
@@ -19,5 +20,7 @@ export const GET = guard(async (req: Request) => {
   const pdf = await buildReport({ programId: p.id, programName: p.name, from, to, kind, asli: sp.get("asli") === "1", level: sp.get("level") || undefined });
   if (!pdf) return fail("Belum ada lembar dinilai pada rentang ini.", 404);
   const nm = kind === "minggu" ? `Minggu${from}` : kind === "akhir" ? "Akhir_Program" : `Akumulasi_M${from}-M${to}`;
-  return fileResponse(pdf, `Report_${safe(p.name, 30)}_${nm}.pdf`, "application/pdf");
+  const fn = `Report_${safe(p.name, 30)}_${nm}${sp.get("level") ? `_${sp.get("level")}` : ""}${kind === "minggu" && sp.get("asli") !== "1" ? "_tanpa_asli" : ""}.pdf`;
+  bg(() => putRekap(p.name, fn, pdf, "application/pdf"));
+  return fileResponse(pdf, fn, "application/pdf");
 });

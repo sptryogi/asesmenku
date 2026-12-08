@@ -1,3 +1,4 @@
+import { bg, syncSheet } from "@/lib/gdrive";
 import { assessAnswers } from "@/lib/grader";
 import { ASPEK_ORDER, ASPEK_SOAL, UNREADABLE, snap, total, type GradeStored } from "@/lib/assess";
 import { evaluasiOf } from "@/lib/docs";
@@ -92,5 +93,6 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
   }
   if (b.confirm) status = "dikonfirmasi";
   await updateSheet(s.id, { answers, grade, status, book, note });
+  bg(async () => { const f = await sheetById(p.id, s.id); if (f) await syncSheet(p.name, f); }); // perbarui salinan di Drive
   return json({ ok: true, total: grade.total });
 });

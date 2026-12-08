@@ -28,6 +28,50 @@ export default function AsesmenTab() {
   const soalFile = useRef<HTMLInputElement>(null);
   const scanFile = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  // Google Drive: pilih file scan dari folder {Program}/Minggu N/{Level}, dan salin hasil ke Drive
+  type DFile = { id: string; name: string; size: number };
+  const [drv, setDrv] = useState<boolean | null>(null);
+  const [pick, setPick] = useState<{ level: string; path: string; url: string; files: DFile[]; sel: Set<string> } | null>(null);
+  const [pickBusy, setPickBusy] = useState<string | null>(null);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
+  useEffect(() => { api<{ on: boolean }>("/api/drive/list").then((r) => setDrv(r.ok ? !!r.data.on : false)); }, []);
+  async function openPick(level: string) {
+    if (!program) return;
+    setPickBusy(level); setMsgScan(null);
+    const r = await api<{ path: string; folderUrl: string; files: DFile[] }>(`/api/drive/list?program=${program.id}&week=${week}&level=${level}`);
+    setPickBusy(null);
+    if (!r.ok) { setMsgScan(toMsg(r)); return; }
+    setPick({ level, path: r.data.path, url: r.data.folderUrl, files: r.data.files, sel: new Set(r.data.files.map((f) => f.id)) });
+  }
+  async function useDriveFiles() {
+    if (!pick || !program) return;
+    const chosen = pick.files.filter((f) => pick.sel.has(f.id));
+    setPickBusy("ambil"); setMsgScan(null);
+    const files: File[] = [], bad: string[] = [];
+    for (const f of chosen) {
+      try {
+        const r = await fetch(`/api/drive/file?program=${program.id}&week=${week}&level=${pick.level}&id=${f.id}`);
+        if (!r.ok) throw new Error();
+        const b = await r.blob();
+        files.push(new File([b], f.name, { type: b.type || (/\.pdf$/i.test(f.name) ? "application/pdf" : "image/jpeg") }));
+      } catch { bad.push(f.name); }
+    }
+    setPickBusy(null); setPick(null);
+    if (bad.length) setMsgScan({ kind: "err", text: `${bad.length} file gagal diambil dari Drive.`, items: bad });
+    if (files.length) await uploadScans(files);
+  }
+  async function syncDrive() {
+    if (!program) return;
+    let off = 0; const errs: string[] = [];
+    for (;;) {
+      setSyncMsg(`Menyimpan ke Drive… ${off}`);
+      const r = await post("/api/drive/sync", { program: program.id, week, offset: off });
+      if (!r.ok) { setSyncMsg(null); setMsgScan(toMsg(r)); return; }
+      errs.push(...(r.data.errors ?? []));
+      if (!r.data.remaining) { setSyncMsg(null); setMsgScan(errs.length ? { kind: "warn", text: `Tersimpan ke Drive; ${errs.length} lembar gagal.`, items: errs } : { kind: "ok", text: `${r.data.total} lembar tersimpan ke Drive (Asesmen/Minggu ${week}).` }); return; }
+      off = r.data.next;
+    }
+  }
 
   const loadInfo = useCallback(async () => {
     if (!program) return;
@@ -206,7 +250,15 @@ export default function AsesmenTab() {
       {/* 2. SCAN */}
       {!ro && <section className="card" aria-labelledby="h-scan">
         <h2 id="h-scan">2 · Unggah hasil scan jawaban</h2>
-        <p className="small muted">PDF (satu murid satu halaman, boleh banyak halaman), atau gambar JPG/PNG satu murid satu file. Boleh pilih banyak file sekaligus. Murid dikenali dari NIS/nama di kertas, dan soalnya dari judul buku di kertas — tidak perlu file alokasi.</p>
+        <p className="small muted">{drv ? <>Pilih level untuk membuka folder Drive <b>{program?.name}/Minggu {week}/&lt;Level&gt;</b>, lalu pilih file scan yang akan dinilai.</> : "PDF (satu murid satu halaman, boleh banyak halaman), atau gambar JPG/PNG satu murid satu file."} Murid dikenali dari NIS/nama di kertas, dan soalnya dari judul buku di kertas — tidak perlu file alokasi.</p>
+        {drv ? (
+          <div className="row" style={{ marginTop: 8 }}>
+            {(["Pemula", "Madya", "Mahir"] as const).map((l) => (
+              <button key={l} className="btn primary" disabled={!!up || !!pickBusy} onClick={() => openPick(l)}>{pickBusy === l ? "Membuka Drive…" : `Upload file ${l}`}</button>
+            ))}
+            {up && <span className="small">Mengunggah {up.done}/{up.total}…</span>}
+          </div>
+        ) : (
         <div
           className={`drop ${over ? "over" : ""}`}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
@@ -215,9 +267,35 @@ export default function AsesmenTab() {
         >
           <input ref={scanFile} type="file" accept="application/pdf,.pdf,image/*" multiple hidden onChange={(e) => e.target.files && uploadScans([...e.target.files])} />
           <button className="btn primary" disabled={!!up} onClick={() => scanFile.current?.click()}>{up ? `Mengunggah ${up.done}/${up.total}…` : "Pilih file scan"}</button>
-          <div className="small muted" style={{ marginTop: 6 }}>atau seret file ke sini</div>
-          {up && <div className="bar" style={{ marginTop: 10 }}><i style={{ width: `${Math.round((up.done / Math.max(1, up.total)) * 100)}%` }} /></div>}
+          <div className="small muted" style={{ marginTop: 6 }}>atau seret file ke sini {drv === false && "(Google Drive belum dihubungkan — lihat README)"}</div>
         </div>
+        )}
+        {up && <div className="bar" style={{ marginTop: 10 }}><i style={{ width: `${Math.round((up.done / Math.max(1, up.total)) * 100)}%` }} /></div>}
+        {pick && (
+          <div className="card" style={{ marginTop: 10 }} role="dialog" aria-label={`File ${pick.level} di Drive`}>
+            <div className="row between"><b>{pick.level} · {pick.files.length} file</b><a className="small" href={pick.url} target="_blank" rel="noreferrer">Buka folder di Drive ↗</a></div>
+            <div className="small muted">{pick.path}</div>
+            {!pick.files.length && <p className="small">Folder masih kosong. Taruh file scan (PDF/JPG/PNG) di folder itu lewat Drive, lalu klik “Segarkan”.</p>}
+            {pick.files.length > 0 && (
+              <ul style={{ listStyle: "none", padding: 0, margin: "8px 0", maxHeight: 220, overflow: "auto" }}>
+                {pick.files.map((f) => (
+                  <li key={f.id}><label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={pick.sel.has(f.id)} onChange={(e) => { const n = new Set(pick.sel); e.target.checked ? n.add(f.id) : n.delete(f.id); setPick({ ...pick, sel: n }); }} />{f.name} <span className="muted">({Math.max(1, Math.round(f.size / 1024))} KB)</span></label></li>
+                ))}
+              </ul>
+            )}
+            <div className="row">
+              <button className="btn primary" disabled={!pick.sel.size || !!pickBusy} onClick={useDriveFiles}>{pickBusy === "ambil" ? "Mengambil dari Drive…" : `Nilai ${pick.sel.size} file`}</button>
+              <button className="btn" disabled={!!pickBusy} onClick={() => openPick(pick.level)}>Segarkan</button>
+              <button className="btn" onClick={() => setPick(null)}>Tutup</button>
+            </div>
+          </div>
+        )}
+        {drv && (
+          <div className="row small" style={{ marginTop: 10 }}>
+            <button className="btn sm" disabled={!!syncMsg} onClick={syncDrive}>{syncMsg ?? "Simpan ulang semua hasil minggu ini ke Drive"}</button>
+            <span className="muted">Hasil otomatis tersimpan ke Drive: Asesmen/Minggu {week}/Folder Asli dan Hasil Penilaian.</span>
+          </div>
+        )}
         <Notice m={msgScan} onClose={() => setMsgScan(null)} />
 
         {qv && qv.total > 0 && (

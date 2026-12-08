@@ -171,6 +171,11 @@ export async function sheetById(programId: number, id: number): Promise<SheetFul
   const r = ((await q.query(`${BASE} WHERE s.program_id = $1 AND s.id = $2`, [programId, id])) as SheetFull[])[0];
   return r ? cleanSheet(r) : null;
 }
+export async function sheetByStudent(programId: number, week: number, studentId: number): Promise<SheetFull | null> {
+  const q = await db();
+  const r = ((await q.query(`${BASE} WHERE s.program_id = $1 AND s.week = $2 AND s.student_id = $3 LIMIT 1`, [programId, week, studentId])) as SheetFull[])[0];
+  return r ? cleanSheet(r) : null;
+}
 export async function scanOf(programId: number, id: number): Promise<{ b64: string; type: string } | null> {
   const q = await db();
   const r = await q.query(`SELECT scan_b64, scan_type FROM ak_sheets WHERE program_id = $1 AND id = $2`, [programId, id]);

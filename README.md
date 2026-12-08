@@ -95,3 +95,28 @@ cp .env.example .env.local     # isi DATABASE_URL dan DEEPSEEK_API_KEY
 npm run dev
 npm test                       # tes pustaka (parsing PDF soal, pencocokan, penilaian, dokumen, rekap)
 ```
+
+
+## Menghubungkan Google Drive (opsional)
+
+Hasil penilaian, folder asli, rekap, dan report disalin otomatis ke Drive; file scan yang akan dinilai juga dipilih dari Drive.
+
+**Struktur folder** (di bawah folder `DR/Literasibaca/SEKOLAH`, dibuat otomatis bila belum ada):
+- `SEKOLAH/{Program}/Asesmen/Minggu N/Folder Asli/{Level}/` dan `.../Hasil Penilaian/{Level}/{Murid}/` (4 docx + PDF 5 halaman).
+- `SEKOLAH/{Program}/Asesmen/REKAP/` untuk rekap (xlsx/pdf) dan report (mingguan, akumulasi, akhir program) yang pernah diunduh.
+- `SEKOLAH/{Program}/Minggu N/{Pemula|Madya|Mahir}/` = tempat Anda menaruh file scan yang akan dinilai (tombol **Upload file Pemula/Madya/Mahir**).
+
+Berkas diberi nama tetap, jadi **Nilai ulang / edit di aplikasi otomatis menimpa berkas yang sama** di Drive. Sebaliknya, berkas yang diedit langsung di Drive akan tertimpa lagi saat aplikasi menyimpan ulang (tombol "Simpan ulang semua hasil minggu ini ke Drive" juga menimpanya). Menghapus lembar di aplikasi tidak menghapus berkas di Drive.
+
+**Mengapa perlu kunci Google, padahal folder sudah "anyone with the link - editor"?** Tautan publik hanya berlaku untuk orang yang membuka lewat browser; aplikasi (server) tetap harus masuk sebagai akun Google untuk menulis lewat API. Caranya sekali saja:
+
+1. Buka https://console.cloud.google.com → buat project → **APIs & Services → Library → Google Drive API → Enable**.
+2. **OAuth consent screen**: tipe External, isi nama aplikasi & email, tambahkan akun Google pemilik Drive sebagai *Test user*, lalu klik **Publish app** (status *In production*; tanpa ini refresh token kedaluwarsa tiap 7 hari. Peringatan "unverified app" boleh diabaikan untuk pemakaian sendiri).
+3. **Credentials → Create credentials → OAuth client ID** → tipe *Web application* → Authorized redirect URI: `https://developers.google.com/oauthplayground`. Catat *Client ID* dan *Client secret*.
+4. Buka https://developers.google.com/oauthplayground → ikon gerigi → centang *Use your own OAuth credentials* → isi Client ID/secret. Di kolom scope tulis `https://www.googleapis.com/auth/drive` → **Authorize APIs** (pakai akun pemilik Drive) → **Exchange authorization code for tokens** → salin **Refresh token**.
+5. Buka folder `SEKOLAH` di Drive, salin ID dari alamatnya (`.../folders/<ID>`).
+6. Di Vercel → Settings → Environment Variables isi: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GDRIVE_SEKOLAH_ID` → Redeploy.
+
+Tanpa variabel itu, tombol upload kembali ke pemilih file di komputer dan tidak ada salinan Drive.
+
+Catatan privasi: tautan "anyone with the link - editor" berarti siapa pun yang memegang tautan folder dapat melihat, mengubah, dan menghapus data murid (nama, nilai, scan). Pertimbangkan membatasinya ke akun tertentu; aplikasi tetap bekerja karena memakai akun pemilik.

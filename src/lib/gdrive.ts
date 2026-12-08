@@ -1,0 +1,142 @@
+// Google Drive (REST v3) lewat OAuth refresh token milik pemilik Drive: file tercatat milik akun itu (tanpa masalah kuota akun layanan).
+// Struktur: {SEKOLAH}/{Program}/Asesmen/Minggu N/{Folder Asli|Hasil Penilaian}/{Level}/... dan {SEKOLAH}/{Program}/Asesmen/REKAP.
+// Semua penulisan memakai nama berkas yang tetap, sehingga nilai ulang / perubahan hanya menimpa berkas yang sama.
+import { after } from "next/server";
+import { buildDocx, buildPdf, FILE_NAMES, safe, toDocInput } from "./docs";
+import { scanOf, type SheetFull } from "./store";
+
+export const driveOn = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN && process.env.GDRIVE_SEKOLAH_ID);
+export const DRIVE_BASE = "DR/Literasibaca/SEKOLAH";
+// (alamat dapat diganti lewat env hanya untuk pengujian dengan Drive tiruan)
+const ROOT = process.env.GDRIVE_TEST_BASE ?? "https://www.googleapis.com";
+const API = `${ROOT}/drive/v3`;
+const UP = `${ROOT}/upload/drive/v3`;
+const FOLDER = "application/vnd.google-apps.folder";
+const clean = (s: string) => s.replace(/[\\/]+/g, "-").trim() || "x";
+
+let tok: { v: string; exp: number } | null = null;
+async function token(): Promise<string> {
+  if (tok && tok.exp > Date.now() + 60_000) return tok.v;
+  const r = await fetch(process.env.GDRIVE_TEST_BASE ? `${ROOT}/token` : "https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, refresh_token: process.env.GOOGLE_REFRESH_TOKEN!, grant_type: "refresh_token" }),
+  });
+  const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
+  if (!r.ok || !j.access_token) throw new Error(`Token Google gagal: ${j.error_description ?? r.status}`);
+  tok = { v: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
+  return tok.v;
+}
+async function g(url: string, init: RequestInit = {}): Promise<Response> {
+  let last: Response | null = null;
+  for (let n = 0; n < 4; n++) {
+    const r = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), authorization: `Bearer ${await token()}` } });
+    if (r.status !== 429 && r.status < 500) {
+      if (r.status === 401) tok = null;
+      return r;
+    }
+    last = r;
+    await new Promise((res) => setTimeout(res, 600 * (n + 1)));
+  }
+  return last!;
+}
+const esc = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+type DF = { id: string; name: string; mimeType: string; size?: string; parents?: string[]; webViewLink?: string };
+const FL = "supportsAllDrives=true&includeItemsFromAllDrives=true";
+
+async function child(parent: string, name: string, folder: boolean): Promise<DF | null> {
+  const q = `'${parent}' in parents and name='${esc(name)}' and trashed=false and mimeType${folder ? "=" : "!="}'${FOLDER}'`;
+  const r = await g(`${API}/files?q=${encodeURIComponent(q)}&fields=files(id,name,mimeType,webViewLink)&pageSize=5&${FL}`);
+  if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return ((await r.json()) as { files: DF[] }).files[0] ?? null;
+}
+
+const inflight = new Map<string, Promise<string>>();
+/** Folder (dibuat bila belum ada) di bawah folder SEKOLAH. Panggilan paralel untuk jalur yang sama digabung agar tidak terbentuk folder ganda. */
+export function ensureFolder(path: string[]): Promise<string> {
+  const key = path.join("/");
+  let p = inflight.get(key);
+  if (!p) {
+    p = (async () => {
+      const parent = path.length > 1 ? await ensureFolder(path.slice(0, -1)) : process.env.GDRIVE_SEKOLAH_ID!;
+      const name = clean(path[path.length - 1]);
+      const f = await child(parent, name, true);
+      if (f) return f.id;
+      const r = await g(`${API}/files?fields=id&${FL}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent] }) });
+      if (!r.ok) throw new Error(`Buat folder gagal: ${(await r.text()).slice(0, 200)}`);
+      return ((await r.json()) as { id: string }).id;
+    })();
+    inflight.set(key, p);
+    // cache singkat: hanya untuk menggabungkan panggilan paralel; folder yang dihapus/diganti di Drive terdeteksi lagi setelah 30 detik
+    p.then(() => setTimeout(() => inflight.delete(key), 30_000), () => inflight.delete(key));
+  }
+  return p;
+}
+
+/** Simpan berkas; bila nama yang sama sudah ada di folder itu, isinya diperbarui (bukan dobel). */
+export async function putFile(folderId: string, name: string, data: Uint8Array | Buffer, mime: string): Promise<void> {
+  const ex = await child(folderId, name, false);
+  if (ex) {
+    const r = await g(`${UP}/files/${ex.id}?uploadType=media&${FL}`, { method: "PATCH", headers: { "content-type": mime }, body: new Uint8Array(data) });
+    if (!r.ok) throw new Error(`Perbarui ${name} gagal: ${(await r.text()).slice(0, 200)}`);
+    return;
+  }
+  const b = "ak" + Math.random().toString(36).slice(2);
+  const head = Buffer.from(`--${b}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folderId] })}\r\n--${b}\r\ncontent-type: ${mime}\r\n\r\n`);
+  const body = Buffer.concat([head, Buffer.from(data), Buffer.from(`\r\n--${b}--`)]);
+  const r = await g(`${UP}/files?uploadType=multipart&${FL}`, { method: "POST", headers: { "content-type": `multipart/related; boundary=${b}` }, body });
+  if (!r.ok) throw new Error(`Unggah ${name} gagal: ${(await r.text()).slice(0, 200)}`);
+}
+
+const MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+export const weekPath = (program: string, week: number) => [clean(program), "Asesmen", `Minggu ${week}`];
+
+/** Dorong satu lembar: scan ke "Folder Asli", dan (bila sudah dinilai) 4 docx + PDF lengkap ke "Hasil Penilaian". */
+export async function syncSheet(program: string, s: SheetFull): Promise<void> {
+  if (!driveOn()) return;
+  const nm = safe(s.name), base = weekPath(program, s.week);
+  const sc = await scanOf(s.program_id, s.id);
+  const jobs: Promise<void>[] = [];
+  if (sc) jobs.push(ensureFolder([...base, "Folder Asli", s.level]).then((f) => putFile(f, `${nm}.${EXT[sc.type] ?? "jpg"}`, Buffer.from(sc.b64, "base64"), sc.type)));
+  const di = toDocInput(s);
+  if (di) {
+    jobs.push((async () => {
+      const f = await ensureFolder([...base, "Hasil Penilaian", s.level, nm]);
+      for (const n of [1, 2, 3, 4] as const) await putFile(f, FILE_NAMES[n - 1], await buildDocx(di, n), MIME_DOCX);
+      await putFile(f, `${nm}.pdf`, await buildPdf(di, sc ? { bytes: new Uint8Array(Buffer.from(sc.b64, "base64")), type: sc.type } : null), "application/pdf");
+    })());
+  }
+  const rs = await Promise.allSettled(jobs);
+  const bad = rs.find((x) => x.status === "rejected") as PromiseRejectedResult | undefined;
+  if (bad) throw bad.reason;
+}
+
+export async function putRekap(program: string, filename: string, data: Uint8Array | Buffer, mime: string): Promise<void> {
+  if (!driveOn()) return;
+  await putFile(await ensureFolder([clean(program), "Asesmen", "REKAP"]), filename, data, mime);
+}
+
+/** Folder tempat file scan yang harus diunggah: {Program}/Minggu N/{Level}. */
+export const scanFolderPath = (program: string, week: number, level: string) => [clean(program), `Minggu ${week}`, level];
+export async function listScans(program: string, week: number, level: string) {
+  const id = await ensureFolder(scanFolderPath(program, week, level));
+  const q = `'${id}' in parents and trashed=false and mimeType!='${FOLDER}' and (mimeType='application/pdf' or mimeType contains 'image/')`;
+  const r = await g(`${API}/files?q=${encodeURIComponent(q)}&orderBy=name&pageSize=200&fields=files(id,name,mimeType,size)&${FL}`);
+  if (!r.ok) throw new Error(`Drive ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const folder = await g(`${API}/files/${id}?fields=webViewLink&${FL}`).then((x) => x.json()).catch(() => ({})) as { webViewLink?: string };
+  return { folderId: id, folderUrl: folder.webViewLink ?? `https://drive.google.com/drive/folders/${id}`, files: ((await r.json()) as { files: DF[] }).files };
+}
+/** Unduh isi satu file, hanya bila memang berada di folder yang dimaksud (mencegah membaca file Drive lain). */
+export async function openScan(folderId: string, fileId: string): Promise<Response | null> {
+  const m = await g(`${API}/files/${encodeURIComponent(fileId)}?fields=parents&${FL}`);
+  if (!m.ok || !((await m.json()) as DF).parents?.includes(folderId)) return null;
+  return g(`${API}/files/${encodeURIComponent(fileId)}?alt=media&${FL}`);
+}
+
+/** Jalankan setelah respons terkirim; kegagalan Drive tidak pernah mengganggu aplikasi. */
+export function bg(fn: () => Promise<unknown>): void {
+  if (!driveOn()) return;
+  const run = async () => { try { await fn(); } catch (e) { console.error("Drive:", e); } };
+  try { after(run); } catch { void run(); }
+}
