@@ -3,9 +3,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Program } from "@/lib/types";
 
-export type Role = "operator" | "viewer";
-export type Ctx = { program: Program | null; programs: Program[]; reload: () => Promise<void>; go: (tab: string) => void; role: Role };
-export const AppCtx = createContext<Ctx>({ program: null, programs: [], reload: async () => {}, go: () => {}, role: "viewer" });
+export type Role = "operator" | "viewer" | "superadmin";
+export type Ctx = { program: Program | null; programs: Program[]; reload: () => Promise<void>; go: (tab: string) => void; role: Role; me: string };
+export const AppCtx = createContext<Ctx>({ program: null, programs: [], reload: async () => {}, go: () => {}, role: "viewer", me: "" });
 export const useApp = () => useContext(AppCtx);
 
 export type Msg = { kind: "ok" | "err" | "warn" | "info"; text: string; items?: string[] } | null;
@@ -15,9 +15,9 @@ export async function api<T = any>(url: string, init?: RequestInit): Promise<{ o
   try {
     const r = await fetch(url, init);
     const j = await r.json().catch(() => null);
-    if (r.status === 401) {
-      location.reload(); // peran belum dipilih / berakhir -> tampilkan pemilih peran
-      return { ok: false, error: "Pilih peran terlebih dahulu.", data: j };
+    if (r.status === 401 && !url.startsWith("/api/auth/")) {
+      location.reload(); // sesi berakhir / akun dinonaktifkan -> tampilkan halaman masuk
+      return { ok: false, error: "Silakan masuk kembali.", data: j };
     }
     if (!r.ok || (j && j.ok === false)) return { ok: false, error: j?.error ?? `Gagal (kode ${r.status}).`, details: j?.details, data: j };
     return { ok: true, data: j as T, ...(j?.warnings ? { details: j.warnings } : {}) };
@@ -25,8 +25,8 @@ export async function api<T = any>(url: string, init?: RequestInit): Promise<{ o
     return { ok: false, error: "Tidak dapat terhubung ke server. Periksa koneksi internet.", data: null as T };
   }
 }
-export const post = (url: string, body: unknown) => api(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-export const patch = (url: string, body: unknown) => api(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+export const post = <T = any>(url: string, body: unknown) => api<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+export const patch = <T = any>(url: string, body: unknown) => api<T>(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 export const del = (url: string) => api(url, { method: "DELETE" });
 
 export function Notice({ m, onClose }: { m: Msg; onClose?: () => void }) {

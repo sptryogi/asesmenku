@@ -6,7 +6,7 @@ import type { SheetFull } from "./store";
 
 export type DocInput = {
   name: string; nis: string; kelas: string; level: string; title: string; week: number; date: string;
-  keys: Key[]; ocrAnswers: string[]; answers: string[]; grade: GradeStored; sumber: "buku" | "ai";
+  keys: Key[]; ocrAnswers: string[]; answers: string[]; grade: GradeStored; sumber: "buku" | "ai"; correctedBy?: string | null;
 };
 
 const RED = "D00000";
@@ -17,7 +17,8 @@ const p = (text: string, o: { bold?: boolean; size?: number; color?: string; ita
 const head = (i: DocInput, judul: string): Paragraph[] => [
   p(`AsesmenKu - ${judul}`, { bold: true, size: 32, after: 60 }),
   p(`${i.name} | NIS ${i.nis}${i.kelas ? ` | Kelas ${i.kelas}` : ""} | Level ${i.level}`, { bold: true, after: 40 }),
-  p(`Buku: ${i.title} | Minggu ke-${i.week} | ${i.date}`, { color: "555555", after: 240 }),
+  p(`Buku: ${i.title} | Minggu ke-${i.week} | ${i.date}`, { color: "555555", after: i.correctedBy ? 40 : 240 }),
+  ...(i.correctedBy ? [p(`Sudah dikoreksi oleh admin: ${i.correctedBy}`, { bold: true, color: "1B6B3A", after: 240 })] : []),
 ];
 
 const pack = (children: Paragraph[]) => Packer.toBuffer(new Document({ sections: [{ properties: { page: { margin: { top: 900, bottom: 900, left: 1100, right: 1100 } } }, children }] }));
@@ -35,7 +36,7 @@ function qa(i: DocInput, answers: string[], red?: boolean): Paragraph[] {
           children: [
             new TextRun({ text: `${a}   `, size: 22 }),
             new TextRun({ text: `${b.skor}/10`, bold: true, color: RED, size: 30, font: "Segoe Script" }),
-            ...(b.komentar ? [new TextRun({ text: `  ${b.komentar}${b.tahan ? " (ditahan)" : ""}`, color: RED, size: 18, italics: true })] : []),
+            ...(b.komentar ? [new TextRun({ text: `  ${b.komentar}`, color: RED, size: 18, italics: true })] : []),
           ],
         }),
       );
@@ -117,7 +118,8 @@ export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint
   const title = (t: string) => { need(34); y -= 6; page.drawText(ascii(t), { x: M, y: y - 16, size: 15, font: bold, color: ink }); y -= 26; };
   const ident = () => {
     text(`${i.name} | NIS ${i.nis}${i.kelas ? ` | Kelas ${i.kelas}` : ""} | Level ${i.level}`, { f: bold, size: 11, gap: 2 });
-    text(`Buku: ${i.title} | Minggu ke-${i.week} | ${i.date}`, { color: grey, size: 9.5, gap: 12 });
+    text(`Buku: ${i.title} | Minggu ke-${i.week} | ${i.date}`, { color: grey, size: 9.5, gap: i.correctedBy ? 2 : 12 });
+    if (i.correctedBy) text(`Sudah dikoreksi oleh admin: ${i.correctedBy}`, { f: bold, size: 9.5, color: rgb(0.1, 0.42, 0.23), gap: 12 });
   };
 
   // Halaman 1: penilaian, total besar merah di kanan atas.
@@ -132,7 +134,7 @@ export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint
     const b = i.grade.butir[k.no - 1];
     text(`${k.no}. ${k.question}`, { f: bold, gap: 2 });
     text(i.answers[k.no - 1]?.trim() || "(kosong)", { indent: 10, gap: 2 });
-    text(`Nilai ${b.skor}/10${b.tahan ? " (ditahan)" : ""}${b.komentar ? ` - ${b.komentar}` : ""}`, { f: bold, color: red, size: 10, indent: 10, gap: 10 });
+    text(`Nilai ${b.skor}/10${b.komentar ? ` - ${b.komentar}` : ""}`, { f: bold, color: red, size: 10, indent: 10, gap: 10 });
   }
   page = pdf.addPage([W, H]); y = H - M;
   const navy = rgb(0.09, 0.25, 0.35);
@@ -167,6 +169,7 @@ export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint
     page = pdf.addPage([W, H]); y = H - M;
     title(judul);
     ident();
+
     for (const k of i.keys) {
       text(`${k.no}. ${k.question}`, { f: bold, gap: 2 });
       text(ans[k.no - 1]?.trim() || "(kosong)", { indent: 10, gap: 10 });
@@ -186,13 +189,21 @@ export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint
   return pdf.save();
 }
 
+const NO_GRADE: GradeStored = { butir: [], aspek: { substansi: { kuat: [], perbaikan: [], tahan: [], saran: "" }, tata_bahasa: { kuat: [], perbaikan: [], tahan: [], saran: "" }, berpikir_kritis: { kuat: [], perbaikan: [], tahan: [], saran: "" } }, total: 0 };
+/** Untuk lembar yang baru dibaca (belum dinilai): hanya boleh dipakai untuk docx 1 (transkrip OCR) dan 2 (jawaban editable). */
+export function toReadInput(s: SheetFull): DocInput | null {
+  const i = toDocInput(s);
+  if (i) return i;
+  if (!s.ocr) return null;
+  return { ...toDocInput({ ...s, grade: NO_GRADE })!, grade: NO_GRADE };
+}
 export function toDocInput(s: SheetFull): DocInput | null {
   if (!s.grade || !s.ocr) return null;
   const d = new Date(s.updated_at.replace(" ", "T") + (/[zZ]|[+-]\d\d(:?\d\d)?$/.test(s.updated_at) ? "" : "Z"));
   return {
     name: s.name, nis: s.nis, kelas: s.kelas, level: s.level, title: s.title || "-", week: s.week,
     date: d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" }),
-    keys: s.questions.map((question, idx) => ({ no: idx + 1, question })), ocrAnswers: s.ocr.jawaban, answers: s.answers ?? s.ocr.jawaban, grade: s.grade, sumber: s.source,
+    keys: s.questions.map((question, idx) => ({ no: idx + 1, question })), ocrAnswers: s.ocr.jawaban, answers: s.answers ?? s.ocr.jawaban, grade: s.grade, sumber: s.source, correctedBy: s.corrected_by,
   };
 }
 

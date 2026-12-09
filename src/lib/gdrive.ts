@@ -2,7 +2,7 @@
 // Struktur: {SEKOLAH}/{Program}/Asesmen/Minggu N/{Folder Asli|Hasil Penilaian}/{Level}/... dan {SEKOLAH}/{Program}/Asesmen/REKAP.
 // Semua penulisan memakai nama berkas yang tetap, sehingga nilai ulang / perubahan hanya menimpa berkas yang sama.
 import { after } from "next/server";
-import { buildDocx, buildPdf, FILE_NAMES, safe, toDocInput } from "./docs";
+import { buildDocx, buildPdf, FILE_NAMES, safe, toDocInput, toReadInput } from "./docs";
 import { scanOf, type SheetFull } from "./store";
 
 export const driveOn = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REFRESH_TOKEN && process.env.GDRIVE_SEKOLAH_ID);
@@ -100,11 +100,13 @@ export async function syncSheet(program: string, s: SheetFull): Promise<void> {
   const jobs: Promise<void>[] = [];
   if (sc) jobs.push(ensureFolder([...base, "Folder Asli", s.level]).then((f) => putFile(f, `${nm}.${EXT[sc.type] ?? "jpg"}`, Buffer.from(sc.b64, "base64"), sc.type)));
   const di = toDocInput(s);
-  if (di) {
+  const rd = di ?? toReadInput(s);
+  if (rd) {
+    // Baru dibaca: hanya transkrip OCR + jawaban editable. Penilaian, evaluasi, dan PDF lengkap muncul setelah admin menekan Nilai.
     jobs.push((async () => {
       const f = await ensureFolder([...base, "Hasil Penilaian", s.level, nm]);
-      for (const n of [1, 2, 3, 4] as const) await putFile(f, FILE_NAMES[n - 1], await buildDocx(di, n), MIME_DOCX);
-      await putFile(f, `${nm}.pdf`, await buildPdf(di, sc ? { bytes: new Uint8Array(Buffer.from(sc.b64, "base64")), type: sc.type } : null), "application/pdf");
+      for (const n of (di ? [1, 2, 3, 4] : [1, 2]) as (1 | 2 | 3 | 4)[]) await putFile(f, FILE_NAMES[n - 1], await buildDocx(rd, n), MIME_DOCX);
+      if (di) await putFile(f, `${nm}.pdf`, await buildPdf(di, sc ? { bytes: new Uint8Array(Buffer.from(sc.b64, "base64")), type: sc.type } : null), "application/pdf");
     })());
   }
   const rs = await Promise.allSettled(jobs);

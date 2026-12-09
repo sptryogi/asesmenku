@@ -149,14 +149,14 @@ export async function buildReport(a: { programId: number; programName: string; f
     const hi = ss.reduce((m, s) => ((s.score as number) > (m.score as number) ? s : m), ss[0]);
     const lo = ss.reduce((m, s) => ((s.score as number) < (m.score as number) ? s : m), ss[0]);
     const lvc = (["Madya", "Mahir", "Pemula"] as const).map((l) => ({ l, n: ss.filter((s) => s.level === l).length })).filter((x) => x.n);
-    const idOf = (s: SheetFull) => !nameOk(s.grade?.namaRead ?? "", s.name);
-    const holdOf = (s: SheetFull) => !!s.grade?.butir.some((b) => b.tahan);
-    const full = ss.filter((s) => !holdOf(s)).length, hold = ss.filter(holdOf).length, ident = ss.filter(idOf).length;
+    const idOf = (s: SheetFull) => !nameOk(s.ocr?.nama ?? s.grade?.namaRead ?? "", s.name);
+    const ident = ss.filter(idOf).length;
+    const koreksi = ss.filter((s) => s.corrected_by).length;
     d.text(`${ss.length} lembar dinilai: ${lvc.map((x) => `${x.n} ${x.l}`).join(", ")}. Laporan memuat daftar nilai per murid, catatan pemeriksaan, transkripsi sepuluh jawaban, skor tiap butir, tiga nilai aspek, dan lembar asli.`, { size: 9.5 });
-    d.text(`${full} lembar memiliki ketiga nilai aspek. ${hold} lembar memiliki setidaknya satu aspek ditahan karena bacaan belum pasti. ${ident} lembar memerlukan konfirmasi nama/identitas. Kategori ini dapat tumpang tindih.`, { size: 9.5 });
+    d.text(`${koreksi} dari ${ss.length} lembar sudah dikoreksi admin. ${ident} lembar memerlukan konfirmasi nama/identitas.`, { size: 9.5 });
     d.text(`Tanggal cetak laporan: ${today}. Nama tulisan tangan, nama cetak, dan catatan yang berbeda tetap dicatat; tidak dilakukan penggabungan murid secara otomatis.`, { size: 9.5, gap: 8 });
     d.h2("Cara membaca");
-    d.text("TB = Tata bahasa, soal 4-7. S = Substansi, soal 1-3. BK = Berpikir kritis, soal 8-10 yang memerlukan penalaran. Nilai 0-100. 'Ditahan' bukan nol: ada jawaban yang belum terbaca pasti. I = identitas perlu konfirmasi. R = ada aspek ditahan.", { size: 9.5, gap: 8 });
+    d.text("TB = Tata bahasa, soal 4-7. S = Substansi, soal 1-3. BK = Berpikir kritis, soal 8-10 yang memerlukan penalaran. Nilai 0-100. I = identitas perlu konfirmasi.", { size: 9.5, gap: 8 });
     d.stats([["Murid dinilai", String(ss.length)], ["Rata-rata nilai", show(avgAll)], ["Tertinggi", `${hi.score}`], ["Terendah", `${lo.score}`], ["Perlu dicek", String(need)]]);
     d.text(`Nilai tertinggi: ${hi.name} (${hi.score}). Nilai terendah: ${lo.name} (${lo.score}).`, { size: 9.5, color: grey, gap: 8 });
     d.h2("Rata-rata per level");
@@ -167,21 +167,19 @@ export async function buildReport(a: { programId: number; programName: string; f
     d.bars([{ label: "Nilai 75-100", v: r1((ss.filter((s) => (s.score as number) >= 75).length / ss.length) * 100) }, { label: "Nilai 50-74", v: r1((ss.filter((s) => (s.score as number) >= 50 && (s.score as number) < 75).length / ss.length) * 100) }, { label: "Nilai di bawah 50", v: r1((ss.filter((s) => (s.score as number) < 50).length / ss.length) * 100) }]);
     d.text("Sebaran dalam persen murid.", { size: 8.5, color: grey });
     d.h2("Daftar laporan");
-    d.table(["NIS", "Nama", "Level", "TB", "S", "BK", "Tinjau"], [62, 200, 52, 50, 50, 50, 34], ss.map((s) => [s.nis, s.name, s.level, show(aspV(s, "tata_bahasa")), show(aspV(s, "substansi")), show(aspV(s, "berpikir_kritis")), `${idOf(s) ? "I" : ""}${holdOf(s) ? (idOf(s) ? " R" : "R") : ""}` || "-"]));
-    d.text("'Ditahan' ditulis sebagai '-' pada kolom aspek.", { size: 8.5, color: grey });
+    d.table(["NIS", "Nama", "Level", "TB", "S", "BK", "Tinjau"], [62, 200, 52, 50, 50, 50, 34], ss.map((s) => [s.nis, s.name, s.level, show(aspV(s, "tata_bahasa")), show(aspV(s, "substansi")), show(aspV(s, "berpikir_kritis")), idOf(s) ? "I" : "-"]));
     // catatan pemeriksaan (hanya lembar yang perlu perhatian)
     const notes = ss.map((s) => {
       const parts: string[] = [];
-      const tahan = [...new Set((s.grade?.butir ?? []).filter((b) => b.tahan).map((b) => b.no))];
-      const cat = catatan({ registered: s.name, nama: s.grade?.namaRead ?? "", tahan, sumber: s.source });
-      if (idOf(s) || !(s.grade?.namaRead ?? "").trim()) parts.push(cat[0]);
-      if (tahan.length) parts.push(cat[1]);
+      const rn = s.ocr?.nama ?? s.grade?.namaRead ?? "";
+      const cat = catatan({ registered: s.name, nama: rn, tahan: [], sumber: s.source });
+      if (idOf(s) || !rn.trim()) parts.push(cat[0]);
       if (s.note) parts.push(s.note);
       return { s, text: parts.join(" ") };
     }).filter((x) => x.text);
     d.add();
     d.h2("Catatan untuk pemeriksaan");
-    d.text("Konfirmasikan nama sebelum menghubungkan hasil dengan NIS. Baca ulang bagian yang ditahan dari scan asli. Jika tetap tidak jelas, gunakan scan ulang atau konfirmasi jawaban murid; jangan mengganti ketidakjelasan dengan nilai nol.", { size: 9.5, gap: 10 });
+    d.text("Konfirmasikan nama sebelum menghubungkan hasil dengan NIS. Periksa lembar yang bercatatan dengan scan aslinya.", { size: 9.5, gap: 10 });
     if (!notes.length) d.text("Tidak ada lembar yang memerlukan catatan khusus.", { size: 9.5, color: grey });
     for (const n of notes) { d.need(40); d.text(`${n.s.nis} - ${n.s.name}`, { b: true, size: 10, gap: 1 }); d.text(n.text, { size: 9.5, gap: 8 }); }
     // acuan teks buku: potongan isi buku yang dipakai menilai lembar minggu ini

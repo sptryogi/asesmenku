@@ -1,4 +1,5 @@
 import { getProgram } from "./store";
+import { stillValid } from "./users";
 
 export const json = (body: object, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 export const fail = (error: string, status = 400, details?: string[]) => json({ ok: false, error, ...(details ? { details } : {}) }, status);
@@ -7,6 +8,12 @@ export const fail = (error: string, status = 400, details?: string[]) => json({ 
 export function guard<A extends unknown[]>(fn: (...a: A) => Promise<Response>) {
   return async (...a: A): Promise<Response> => {
     try {
+      // akun yang dihapus/ditolak langsung kehilangan akses (sesi cookie sendiri masih berlaku sampai kedaluwarsa)
+      const req = a[0] as unknown;
+      if (req instanceof Request) {
+        const uid = Number(req.headers.get("x-ak-uid"));
+        if (uid > 0 && !(await stillValid(uid))) return fail("Akun Anda tidak aktif. Silakan masuk lagi.", 401);
+      }
       return await fn(...a);
     } catch (e) {
       console.error("API error:", e);

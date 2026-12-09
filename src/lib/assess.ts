@@ -4,7 +4,8 @@ import type { Level } from "./types";
 
 /** pertanyaan = soal cetak yang terbaca dari kertas; qsrc = asal soal yang dipakai; setId = id daftar soal PDF yang dipakai; conflict = pilihan lain (soal list PDF atau soal kertas) yang bisa dipakai pengganti. */
 export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; pertanyaan?: string[]; qsrc?: "list" | "scan"; setId?: number; conflict?: { kind: "list" | "scan"; setId?: number; title: string }; perluCek: boolean; alasan: string };
-export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean };
+/** tahan tidak dipakai lagi (selalu false): penilaian hanya dijalankan admin setelah mengoreksi. kunci/kutipan = jawaban acuan dan potongan buku asalnya; verif = kutipan ditemukan di teks buku. */
+export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean; kunci?: string; kutipan?: string; verif?: boolean };
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
 export type Assessment = { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number };
@@ -16,10 +17,10 @@ export const ASPEK_ORDER: AspekKey[] = ["substansi", "tata_bahasa", "berpikir_kr
 /** Kelompok soal per aspek (ubah di sini bila susunan soal berbeda). */
 export const ASPEK_SOAL: Record<AspekKey, number[]> = { substansi: [1, 2, 3], tata_bahasa: [4, 5, 6, 7], berpikir_kritis: [8, 9, 10] };
 export const ASPEK_NOMOR: Record<AspekKey, string> = { substansi: "1-3", tata_bahasa: "4-7", berpikir_kritis: "8-10" };
-/** Skor aspek 0-100 = jumlah skor butir / (10 x jumlah butir) x 100. null = ditahan (ada butir belum terbaca). */
-export function aspekScore(butir: { no: number; skor: number; tahan: boolean }[], k: AspekKey): number | null {
+/** Skor aspek 0-100 = jumlah skor butir / (10 x jumlah butir) x 100. */
+export function aspekScore(butir: { no: number; skor: number; tahan?: boolean }[], k: AspekKey): number | null {
   const bs = butir.filter((b) => ASPEK_SOAL[k].includes(b.no));
-  if (!bs.length || bs.some((b) => b.tahan)) return null;
+  if (!bs.length) return null;
   return Math.round((bs.reduce((a, b) => a + b.skor, 0) / (10 * bs.length)) * 1000) / 10;
 }
 export const UNREADABLE = "[tidak terbaca]";
@@ -46,8 +47,9 @@ export function ocrPrompt(): string {
   return `Ini foto/scan satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor).
 Tugasmu HANYA menyalin (transkripsi/OCR) apa yang tertulis, BUKAN menilai dan BUKAN memperbaiki:
 1. Baca identitas di bagian atas kertas: NAMA murid (terpenting), LEVEL (Pemula/Madya/Mahir) bila ada, NIS dan kelas bila ada, serta judul buku. Susunan kolom bisa berbeda-beda; tulis apa adanya.
-2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, kata demi kata, huruf demi huruf: pertahankan salah eja, salah tata bahasa, singkatan, dan kalimat yang tidak utuh. JANGAN memperbaiki ejaan, tata bahasa, atau isi, jangan melengkapi kalimat, jangan merapikan.
-3. DILARANG menebak. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata yang dibaca; jawaban murid bisa salah atau tidak nyambung dengan soal, dan itu harus disalin apa adanya. Baca hanya dari goresan yang terlihat. Bila sebuah kata tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin). Jangan mengarang kalimat yang terdengar masuk akal.
+2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, huruf demi huruf, termasuk salah eja, salah tata bahasa, singkatan, bahasa sehari-hari/tidak baku, dan kalimat yang tidak utuh. Contoh yang HARUS dipertahankan apa adanya: "ga", "gak", "nggak", "ya", "yg", "dgn", "krn", "nanti" yang ditulis "manti", huruf yang tertukar atau hilang. Murid sering menulis kata tidak baku; itu bukan kesalahan bacamu.
+   LARANGAN KERAS: jangan mengganti satu kata dengan kata lain yang lebih masuk akal, lebih baku, atau lebih sesuai soal ("ga" tidak boleh jadi "ya", "tidak", atau "bukan"; "lemas" tidak boleh jadi "tenang"; "manti" tidak boleh dikoreksi jadi "nanti"). Jangan menambah, membuang, atau menukar kata. Jangan menggabung atau memecah kata.
+3. DILARANG menebak. Baca huruf demi huruf dari goresan yang terlihat, kata demi kata dari kiri ke kanan. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata; jawaban murid bisa salah atau tidak nyambung, dan itu harus disalin apa adanya. Bila satu kata benar-benar tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin); lebih baik menandai ${UNREADABLE} daripada menebak kata yang terdengar masuk akal. Jangan mengarang kalimat.
 4. Jawaban kosong tulis "" (string kosong). Coretan yang dicoret murid tidak disalin.
 5. Di "jawaban" salin hanya tulisan tangan murid. Teks soal cetak JANGAN masuk ke "jawaban". ABAIKAN teks cetak lain: judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas (mis. baris kecil berbunyi "NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:..." — JANGAN disalin ke jawaban mana pun), watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
 6. Salin juga teks SOAL cetak nomor 1-10 apa adanya ke "pertanyaan" (tanpa nomor, tanpa footer, tanpa tulisan tangan murid). Bila soal tidak tercetak/terbaca, tulis "".
@@ -127,8 +129,24 @@ const LEVEL_RULE: Record<Level, string> = {
 };
 
 /** Prompt penilai. `excerpts` = isi buku (cuplikan); null = buku tidak tersedia, AI memakai pengetahuannya sendiri. */
-export function assessPrompt(level: string, title: string, keys: Key[], answers: string[], excerpts: string | null): string {
-  const blok = keys.map((k) => `Soal ${k.no}: ${k.question}\nJawaban murid: ${answers[k.no - 1]?.trim() || "(kosong)"}`).join("\n\n");
+export type Prev = { answers: string[]; butir: Butir[] };
+const sameAns = (a: string | undefined, b: string | undefined) => norm(a ?? "") === norm(b ?? "");
+/** Soal yang jawabannya tidak berubah sejak penilaian sebelumnya (dengan acuan yang sama): skornya DIKUNCI agar tidak berubah-ubah. */
+export function fixedOf(prev: Prev | null | undefined, answers: string[]): Map<number, Butir> {
+  const m = new Map<number, Butir>();
+  if (prev) for (let i = 0; i < 10; i++) if (prev.butir[i] && prev.answers[i] !== undefined && sameAns(prev.answers[i], answers[i])) m.set(i + 1, prev.butir[i]);
+  return m;
+}
+
+export function assessPrompt(level: string, title: string, keys: Key[], answers: string[], excerpts: string | null, prev?: Prev | null): string {
+  const fixed = fixedOf(prev, answers);
+  const blok = keys.map((k) => {
+    const base = `Soal ${k.no}: ${k.question}\nJawaban murid: ${answers[k.no - 1]?.trim() || "(kosong)"}`;
+    const f = fixed.get(k.no);
+    if (f) return `${base}\n(SUDAH DINILAI, JANGAN DIUBAH: skor ${f.skor}${f.kunci ? `; kunci: ${f.kunci}` : ""}. Salin skor ini.)`;
+    const pk = prev?.butir[k.no - 1]?.kunci;
+    return pk ? `${base}\n(Kunci dari penilaian sebelumnya: ${pk}. Pertahankan kunci ini kecuali jelas bertentangan dengan isi buku.)` : base;
+  }).join("\n\n");
   const acuan = excerpts
     ? `ACUAN PENILAIAN = isi buku di bawah ini. Tentukan sendiri jawaban yang tepat dari isi buku, lalu bandingkan dengan jawaban murid. Cuplikan boleh terpotong ("[...]"); bila suatu fakta tidak ada di cuplikan, boleh dilengkapi pengetahuanmu tentang buku ini.\n<<<ISI BUKU\n${excerpts}\nISI BUKU>>>`
     : `ACUAN PENILAIAN: teks buku tidak tersedia. Gunakan pengetahuanmu sendiri tentang buku/tokoh/cerita "${title}". Bila kamu tidak yakin suatu fakta benar atau salah, jangan menghukum murid: beri 5 dan tulis di komentar bahwa jawaban belum dapat diverifikasi.`;
@@ -158,13 +176,19 @@ C. Soal BERPIKIR MANDIRI / KRITIS (soal 8-10):
 Rubrik di atas yang menentukan skor; keterangan level murid hanya membantu menimbang ketika ragu. Soal 8-10 tidak punya jawaban benar-salah mutlak: nilai apakah substansi dijawab dan ada alasannya. Ejaan tidak menurunkan skor soal substansi lebih dari 5 dan tidak memengaruhi soal 8-10.
 Jawaban yang mengandung ${UNREADABLE}: beri skor 0 dan tahan=true (bukti belum pasti, bukan jawaban kosong).
 
-Setelah itu isi evaluasi tiga aspek dengan menyebut NOMOR soal. Isi tiap aspek hanya dengan nomor soal dari kelompoknya (substansi 1-3, tata_bahasa 4-7, berpikir_kritis 8-10). Tiap aspek: "kuat" (nomor dengan bukti kuat), "perbaikan" (nomor yang perlu diperbaiki), "tahan" (nomor yang belum bisa dinilai pasti karena tidak terbaca), "saran" (1-2 kalimat arahan latihan untuk murid, bahasa Indonesia sederhana).
+CARA MENILAI (wajib, urut, untuk setiap soal):
+1. Cari di ISI BUKU bagian yang menjawab soal itu. Salin potongannya PERSIS (maks. 25 kata, kata demi kata dari buku) ke "kutipan". Untuk soal 8-10 yang berupa pendapat, "kutipan" boleh kosong.
+2. Tulis "kunci": jawaban yang benar menurut kutipan itu (singkat). Untuk soal pendapat tulis "pendapat bebas".
+3. Bandingkan jawaban murid dengan "kunci", lalu beri skor menurut rubrik.
+ATURAN KONSISTEN: skor 5 pada soal 1-7 HANYA bila maksud/kata jawaban SAMA dengan kunci tetapi tulisannya salah. Bila kata atau maknanya berbeda dari kunci, skornya 0. DILARANG memberi 5 sebagai nilai tengah atau karena ragu; dua jawaban yang artinya berlawanan (misal "tenang" dan "lemas") tidak mungkin sama-sama benar. Jawaban yang sama harus selalu mendapat skor yang sama. Nilai hanya dari kunci dan isi jawaban, bukan dari kesan atau panjang jawaban.
+
+TULISAN EVALUASI (komentar dan saran) harus mudah dipahami murid dan guru SD/SMP: kalimat pendek, bahasa sehari-hari, tanpa istilah tinggi (jangan pakai kata seperti "relatif", "substansial", "komprehensif", "kognitif", "indikator"). "komentar" (maks. 15 kata) menyebut apa yang salah atau benar secara khusus, misalnya: jawaban murid 'lemas', padahal di buku pasrah artinya menyerah. "saran" (1-2 kalimat) harus sesuai pekerjaan murid ini: sebut nomor soal dan kesalahan nyatanya lalu beri satu langkah latihan yang masuk akal untuk kesalahan itu. DILARANG saran umum yang tidak terkait jawabannya (seperti "rajin membaca"). Bila semua soal di aspek itu nilainya 10, tulis saran singkat untuk mempertahankan.
 
 ${blok}
 
 Balas HANYA JSON tanpa teks lain:
-{"butir":[{"no":1,"skor":10,"komentar":"<=15 kata","tahan":false}],"aspek":{"substansi":{"kuat":[],"perbaikan":[],"tahan":[],"saran":""},"tata_bahasa":{"kuat":[],"perbaikan":[],"tahan":[],"saran":""},"berpikir_kritis":{"kuat":[],"perbaikan":[],"tahan":[],"saran":""}}}
-"butir" harus berisi tepat 10 elemen, soal 1..10. Jangan memakai tanda kutip ganda (") di dalam teks komentar/saran; pakai tanda kutip tunggal. Komentar singkat.`;
+{"butir":[{"no":1,"kutipan":"...","kunci":"...","skor":10,"komentar":"<=15 kata","tahan":false}],"aspek":{"substansi":{"saran":""},"tata_bahasa":{"saran":""},"berpikir_kritis":{"saran":""}}}
+"butir" harus berisi tepat 10 elemen, soal 1..10. Jangan memakai tanda kutip ganda (") di dalam teks kutipan/kunci/komentar/saran; pakai tanda kutip tunggal. Komentar singkat.`;
 }
 
 const nums = (v: unknown): number[] => (Array.isArray(v) ? [...new Set(v.map((x) => Math.round(Number(x))).filter((n) => n >= 1 && n <= 10))].sort((a, b) => a - b) : []);
@@ -178,11 +202,13 @@ function salvage(text: string): Record<string, unknown> | null {
   const t = text.replace(/```(?:json)?/gi, "");
   const parts = t.split(/(?="no"\s*:\s*\d+)/).slice(1);
   const butir: Record<string, unknown>[] = [];
-  for (const seg of parts) {
-    const m = /^"no"\s*:\s*(\d+)\s*,\s*"skor"\s*:\s*(\d+)/.exec(seg);
-    if (!m) continue;
-    const k = /"komentar"\s*:\s*"([\s\S]*?)"\s*,\s*"tahan"/.exec(seg);
-    butir.push({ no: Number(m[1]), skor: Number(m[2]), komentar: k ? k[1].replace(/\\?"/g, "'") : "", tahan: /"tahan"\s*:\s*true/.test(seg.split('"aspek"')[0]) });
+  const sv = (seg: string, k: string) => { const m = new RegExp(`"${k}"\\s*:\\s*"([\\s\\S]*?)"\\s*(?:,\\s*"|\\}|$)`).exec(seg); return m ? m[1].replace(/\\?"/g, "'") : ""; };
+  for (const seg0 of parts) {
+    const seg = seg0.split('"aspek"')[0];
+    const m = /^"no"\s*:\s*(\d+)/.exec(seg);
+    const sk = /"skor"\s*:\s*"?(\d+)/.exec(seg);
+    if (!m || !sk) continue;
+    butir.push({ no: Number(m[1]), skor: Number(sk[1]), komentar: sv(seg, "komentar"), kunci: sv(seg, "kunci"), kutipan: sv(seg, "kutipan"), tahan: false });
   }
   if (new Set(butir.map((b) => b.no)).size < 10) return null;
   const arr = (blok: string, key: string) => {
@@ -198,23 +224,43 @@ function salvage(text: string): Record<string, unknown> | null {
   return { butir, aspek: { tata_bahasa: asp("tata_bahasa"), substansi: asp("substansi"), berpikir_kritis: asp("berpikir_kritis") } };
 }
 
-/** Skor dibulatkan ke 0/5/10 dan total DIHITUNG ULANG (bukan dari model). Soal yang tidak dikembalikan model = 0 + tahan. */
-export function parseAssessment(text: string, answers: string[]): Assessment | null {
+/** Skor dibulatkan ke 0/5/10 dan total DIHITUNG ULANG (bukan dari model). Soal yang dikunci (jawaban tak berubah) memakai skor lama. Daftar kuat/perbaikan dihitung dari skor, bukan dari model. */
+export function parseAssessment(text: string, answers: string[], prev?: Prev | null): Assessment | null {
   const j = json(text) ?? salvage(text);
   if (!j || !Array.isArray(j.butir)) return null;
   const by = new Map<number, Record<string, unknown>>();
   for (const b of j.butir as Record<string, unknown>[]) by.set(Math.round(Number(b?.no)), b);
+  if (by.size < 10 && ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].every((n) => by.has(n))) return null;
+  const fixed = fixedOf(prev, answers);
+  const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
   const butir: Butir[] = Array.from({ length: 10 }, (_, i) => {
-    const b = by.get(i + 1);
-    const unread = answers[i]?.includes(UNREADABLE) ?? false;
-    return { no: i + 1, skor: b ? snap(b.skor) : 0, komentar: String(b?.komentar ?? (b ? "" : "Tidak dinilai model.")).trim().slice(0, 160), tahan: unread || b?.tahan === true || !b };
+    const f = fixed.get(i + 1);
+    if (f) return { ...f, tahan: false };
+    const b = by.get(i + 1) ?? {};
+    return { no: i + 1, skor: snap(b.skor), komentar: clip(b.komentar, 160), tahan: false, kunci: clip(b.kunci, 200), kutipan: clip(b.kutipan, 260) };
   });
   const a = (j.aspek ?? {}) as Record<string, unknown>;
   const grp = (k: AspekKey): Aspek => {
-    const x = aspek(a[k]), g = ASPEK_SOAL[k], inG = (n: number) => g.includes(n);
-    return { kuat: x.kuat.filter(inG), perbaikan: x.perbaikan.filter(inG), tahan: butir.filter((b) => b.tahan && inG(b.no)).map((b) => b.no), saran: x.saran };
+    const x = aspek(a[k]), bs = butir.filter((b) => ASPEK_SOAL[k].includes(b.no));
+    return { kuat: bs.filter((b) => b.skor === 10).map((b) => b.no), perbaikan: bs.filter((b) => b.skor < 10).map((b) => b.no), tahan: [], saran: x.saran };
   };
   return { butir, aspek: { tata_bahasa: grp("tata_bahasa"), substansi: grp("substansi"), berpikir_kritis: grp("berpikir_kritis") }, total: butir.reduce((s, x) => s + x.skor, 0) };
+}
+
+/** Daftar kuat/perbaikan per aspek dihitung ulang dari skor (dipakai setelah nilai manual). */
+export function rebuildAspek(butir: Butir[], old: Record<AspekKey, Aspek>): Record<AspekKey, Aspek> {
+  const g = (k: AspekKey): Aspek => { const bs = butir.filter((b) => ASPEK_SOAL[k].includes(b.no)); return { kuat: bs.filter((b) => b.skor === 10).map((b) => b.no), perbaikan: bs.filter((b) => b.skor < 10).map((b) => b.no), tahan: [], saran: old[k]?.saran ?? "" }; };
+  return { tata_bahasa: g("tata_bahasa"), substansi: g("substansi"), berpikir_kritis: g("berpikir_kritis") };
+}
+
+/** Apakah kutipan model benar-benar ada di teks buku (toleran terhadap perbedaan spasi/tanda baca/huruf besar). null = terlalu pendek untuk dicek. */
+export function quoteFound(bodyNorm: string, quote: string): boolean | null {
+  const nq = norm(quote), w = nq.split(" ").filter(Boolean);
+  if (w.length < 3) return null;
+  if (bodyNorm.includes(nq)) return true;
+  const sh: string[] = [];
+  for (let i = 0; i + 2 < w.length; i++) sh.push(w.slice(i, i + 3).join(" "));
+  return sh.filter((x) => bodyNorm.includes(x)).length / sh.length >= 0.7;
 }
 
 export const total = (b: { skor: number }[]) => b.reduce((s, x) => s + x.skor, 0);
@@ -223,9 +269,10 @@ const list = (n: number[]) => n.join(", ");
 /** Kalimat evaluasi per aspek, disusun tetap (bukan karangan model) dari daftar nomor + saran. */
 export function aspekText(a: Aspek): string {
   const out: string[] = [];
-  out.push(a.kuat.length ? `Bukti relatif kuat pada nomor ${list(a.kuat)}.` : "Belum ada butir dengan bukti kuat pada aspek ini.");
-  if (a.tahan.length) out.push(`Nilai aspek ditahan; baca ulang nomor ${list(a.tahan)}.`);
-  if (a.perbaikan.length) out.push(`Fokus perbaikan nomor ${list(a.perbaikan)}.`);
+  if (a.kuat.length) out.push(`Sudah baik: nomor ${list(a.kuat)}.`);
+  if (a.perbaikan.length) out.push(`Perlu diperbaiki: nomor ${list(a.perbaikan)}.`);
+  else if (a.kuat.length) out.push("Semua nomor pada aspek ini sudah baik.");
+  if (!a.kuat.length && a.perbaikan.length) out.push("Belum ada nomor yang nilainya penuh.");
   if (a.saran) out.push(a.saran);
   return out.join(" ");
 }
@@ -237,11 +284,10 @@ export type Meta = { registered: string; nama: string; tahan: number[]; sumber: 
 export function catatan(m: Meta): string[] {
   const out: string[] = [];
   const same = m.nama && norm(m.nama) === norm(m.registered);
-  out.push(m.nama ? `Nama tulisan tangan ${m.nama}${same ? "" : `; nama terdaftar ${m.registered}`}.` : `Nama tulisan tangan tidak terbaca; nama terdaftar ${m.registered}.`);
-  if (m.tahan.length) out.push(`Ejaan jawaban ${list(m.tahan)} kurang jelas; perlu verifikasi.`);
-  out.push("Penanda [tidak terbaca] atau poin ditahan berarti bukti belum pasti, bukan jawaban kosong. Skor satu aspek ditahan bila ada butirnya yang belum terbaca.");
-  out.push(m.sumber === "buku" ? "Acuan penilaian: isi buku yang diunggah ke Pustaka Buku." : "Acuan penilaian: pengetahuan AI tentang buku ini (teks buku belum diunggah), sehingga ketepatan detail perlu dicek guru.");
-  return out;
+  out.push(m.nama ? `Nama tulisan tangan: ${m.nama}${same ? "" : `; nama terdaftar: ${m.registered}`}.` : `Nama tulisan tangan tidak terbaca; nama terdaftar: ${m.registered}.`);
+  out.push("");
+  out.push(m.sumber === "buku" ? "Acuan penilaian: isi buku yang diunggah ke Pustaka Buku." : "Acuan penilaian: pengetahuan AI tentang buku ini (teks buku belum diunggah), jadi guru perlu mengecek detail jawabannya.");
+  return out.filter(Boolean);
 }
 
 /** Nama di kertas "cocok" bila minimal setengah kata namanya mirip nama terdaftar; kosong = tidak diketahui (dianggap cocok). */

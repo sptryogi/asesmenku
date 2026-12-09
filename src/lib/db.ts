@@ -90,7 +90,7 @@ export const SCHEMA: string[] = [
     answers jsonb,
     grade jsonb,
     score numeric(5, 1),
-    status text NOT NULL DEFAULT 'dinilai' CHECK (status IN ('dinilai', 'perlu_cek', 'dikonfirmasi')),
+    status text NOT NULL DEFAULT 'dinilai',
     note text,
     edited_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -98,6 +98,25 @@ export const SCHEMA: string[] = [
     UNIQUE (program_id, week, student_id)
   )`,
   `CREATE TABLE IF NOT EXISTS ak_settings (key text PRIMARY KEY, value text NOT NULL)`,
+  // v3: status 'dibaca' (OCR saja, belum dinilai) + siapa yang mengoreksi
+  `ALTER TABLE ak_sheets DROP CONSTRAINT IF EXISTS ak_sheets_status_check`,
+  `ALTER TABLE ak_sheets ADD CONSTRAINT ak_sheets_status_check CHECK (status IN ('dibaca', 'dinilai', 'perlu_cek', 'dikonfirmasi'))`,
+  `ALTER TABLE ak_sheets ADD COLUMN IF NOT EXISTS corrected_by text`,
+  `ALTER TABLE ak_sheets ADD COLUMN IF NOT EXISTS corrected_at timestamptz`,
+  // v3: pengguna (admin terdaftar & pelihat). Admin Inti dan Superadmin tidak disimpan di sini (PIN dari env).
+  `CREATE TABLE IF NOT EXISTS ak_login_fail (ip text PRIMARY KEY, n int NOT NULL DEFAULT 0, until timestamptz, first_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE TABLE IF NOT EXISTS ak_users (
+    id serial PRIMARY KEY,
+    role text NOT NULL CHECK (role IN ('admin', 'viewer')),
+    username text NOT NULL,
+    name text NOT NULL,
+    program_id int REFERENCES ak_programs (id) ON DELETE CASCADE,
+    pin_hash text NOT NULL,
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    decided_by text
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ak_users_viewer_name ON ak_users (lower(username)) WHERE role = 'viewer'`,
 ];
 
 let ready: Promise<void> | null = null;
@@ -106,7 +125,7 @@ let ready: Promise<void> | null = null;
 export function ensureDb(): Promise<void> {
   if (!ready) {
     ready = (async () => {
-      const r = await sql().query(`SELECT to_regclass('public.ak_sheets') AS t`);
+      const r = await sql().query(`SELECT to_regclass('public.ak_users') AS t`);
       if (r[0]?.t) return;
       for (const s of SCHEMA) await sql().query(s);
     })().catch((e) => {

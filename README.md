@@ -14,10 +14,11 @@ Next.js 15 · Vercel · Neon (Postgres) · DeepSeek.
 
 ### Peran (tanpa kata sandi)
 Saat dibuka, pengguna memilih peran (bisa diganti lewat "Ganti peran"):
-- **Pemroses** — akses penuh.
-- **Pelihat** — hanya melihat progres mingguan, hasil, dan rekap; boleh mengunduh Folder Asli, Hasil Penilaian, dan rekap. Semua perubahan data ditolak server (403), bukan hanya disembunyikan.
+- **Admin (pemroses)** — akses penuh. Admin inti: user `admin` (PIN awal `123`). Admin lain mendaftar lewat tab *Daftar admin* (nama + PIN), masuk dengan user `admin` + PIN sendiri setelah disetujui superadmin. Semua admin bekerja di sistem yang sama; tiap admin bebas memilih program/minggu sendiri.
+- **Superadmin** — user `superadmin` (PIN awal `53281`): menyetujui/menolak/menghapus admin dan pelihat (admin inti tidak bisa dihapus).
+- **Pelihat** — mendaftar (nama, user, program yang sudah ada, PIN), menunggu persetujuan admin/superadmin, lalu hanya melihat progres mingguan, hasil, dan rekap; boleh mengunduh Folder Asli, Hasil Penilaian, dan rekap. Semua perubahan data ditolak server (403), bukan hanya disembunyikan.
 
-> Tanpa `OPERATOR_PIN`, peran hanyalah pemisah tampilan/izin: siapa pun yang membuka alamat bisa memilih Pemroses. Untuk pemakaian internal sudah cukup; bila ingin lebih aman isi `OPERATOR_PIN` (Pemroses lalu meminta PIN).
+> PIN bawaan (123 / 53281) pendek dan tertulis di kode. Untuk produksi, isi `ADMIN_PIN`, `SUPERADMIN_PIN`, dan `SESSION_SECRET` di Vercel.
 
 ---
 
@@ -53,18 +54,20 @@ Vercel → **Settings → Environment Variables**:
 | Nama | Isi | Wajib |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | key DeepSeek | ya |
-| `OPERATOR_PIN` | PIN untuk peran Pemroses | disarankan |
+| `ADMIN_PIN` | PIN admin inti (bawaan 123) | disarankan |
+| `SUPERADMIN_PIN` | PIN superadmin (bawaan 53281) | disarankan |
+| `SESSION_SECRET` | rahasia penanda sesi | disarankan |
 | `DEEPSEEK_MODEL` | default `deepseek-flash` | tidak |
 
 ### 5. Deploy / Redeploy
 **Deployments → ⋯ → Redeploy** (env baru hanya berlaku setelah deploy ulang). Buka alamat `https://<nama>.vercel.app`.
 
 ### 6. Pemakaian pertama
-1. Pilih **Pemroses** → tab **Program** → buat program & rentang minggu.
+1. Masuk sebagai **admin** → tab **Program** → buat program & rentang minggu.
 2. Tab **Murid** → unggah Excel murid.
 3. Tab **Pustaka Buku** → unggah PDF buku (lihat bagian di bawah).
 4. Tab **Asesmen** → pilih minggu → unggah PDF soal → unggah scan → tunggu bar progres.
-5. Bagikan alamat aplikasi ke pengguna lain; mereka memilih **Pelihat**.
+5. Bagikan alamat aplikasi ke pengguna lain; mereka mendaftar sebagai pelihat.
 
 ### Catatan Vercel
 - Paket Hobby cukup untuk mulai. Penilaian berjalan di latar belakang (aman bila halaman ditutup). `vercel.json` berisi cron harian sebagai jaring pengaman antrean.
@@ -124,3 +127,7 @@ Catatan privasi: tautan "anyone with the link - editor" berarti siapa pun yang m
 **Token kedaluwarsa (7 hari)?** Client ID dan Client secret **tidak berubah** saat aplikasi di-publish. Yang perlu dibuat ulang hanya *refresh token*, **sekali** setelah status aplikasi menjadi *In production*: ulangi langkah 4 (OAuth Playground), ganti `GOOGLE_REFRESH_TOKEN` di Vercel, Redeploy. Token yang dibuat sebelum publish tetap kedaluwarsa 7 hari. Setelah itu token tidak kedaluwarsa sendiri; ia baru mati bila akses aplikasi dicabut di akun Google, atau tidak dipakai 6 bulan. Bila terjadi, pesan galat aplikasi menyebut "refresh token kedaluwarsa/dicabut" dan langkahnya sama.
 
 **Excel murid dari Drive:** taruh file .xlsx (atau Google Sheets) di `SEKOLAH/{Program}/Admin`, lalu di tab Murid klik **Ambil Excel dari Drive**.
+
+
+## Alur penilaian
+Unggah/pilih file dari Drive → **Proses** (hanya OCR; Hasil Penilaian baru berisi transkrip + jawaban editable) → admin mengoreksi → **Simpan koreksi** (label "dikoreksi oleh {admin}") → **Nilai** (muncul penilaian, evaluasi, PDF lengkap).

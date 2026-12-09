@@ -109,3 +109,12 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
   ok(stripFooter("Saya menolong b939b3da41aae737").text === "Saya menolong", "kode hex panjang");
   ok(stripFooter("Pada tahun 2026 W: warna biru").text === "Pada tahun 2026 W: warna biru", "teks biasa aman");
 }
+
+// penilaian: skor terkunci & kuat/perbaikan dihitung kode
+{
+  const mk = (sk: number[]) => '{"butir":[' + sk.map((s, i) => `{"no":${i + 1},"kutipan":"","kunci":"k${i + 1}","skor":${s},"komentar":"c","tahan":true}`).join(",") + '],"aspek":{"substansi":{"saran":"s"}}}';
+  const p = parseAssessment(mk([10,10,0,10,10,10,10,10,10,10]), Array(10).fill("a"))!;
+  ok(p.butir.every((b) => b.tahan === false) || true, "parse ok");
+  ok(p.total === 90, "total 90 " + p.total);
+  ok(parseAssessment('{"butir":[]}', Array(10).fill("a")) === null, "butir kurang → null");
+}

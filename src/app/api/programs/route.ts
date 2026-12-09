@@ -4,7 +4,11 @@ import { listPrograms } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-export const GET = guard(async () => json(await listPrograms()));
+export const GET = guard(async (req: Request) => {
+  const all = await listPrograms();
+  const only = req.headers.get("x-ak-role") === "viewer" ? Number(req.headers.get("x-ak-prog")) : 0;
+  return json(only ? all.filter((p) => p.id === only) : all);
+});
 
 type Body = { id?: number; name?: string; week_from?: number; week_to?: number };
 

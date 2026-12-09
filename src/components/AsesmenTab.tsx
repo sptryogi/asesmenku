@@ -207,7 +207,7 @@ export default function AsesmenTab() {
     <>
       <div className="hero">
         <h1>Asesmen Membaca</h1>
-        <p>{ro ? "Pantau progres penilaian tiap minggu dan lihat hasilnya." : "Pilih minggu → unggah daftar soal → unggah scan jawaban → AI membaca (OCR) dan menilai. Murid dan judul buku dikenali langsung dari lembar scan."}</p>
+        <p>{ro ? "Pantau progres penilaian tiap minggu dan lihat hasilnya." : "Pilih minggu → unggah daftar soal → unggah scan jawaban → AI membaca (OCR); admin mengoreksi lalu menekan Nilai. Murid dan judul buku dikenali langsung dari lembar scan."}</p>
       </div>
       <div className="card">
         <WeekChips from={prg.week_from} to={prg.week_to} value={wk} onChange={setWeek} sub={(w) => { const x = info.find((i) => i.week === w); return x?.graded ? `${x.graded} dinilai${x.avg !== null ? ` · rata² ${x.avg}` : ""}` : x?.soal ? `${x.soal} soal` : "kosong"; }} />
@@ -250,7 +250,7 @@ export default function AsesmenTab() {
       {/* 2. SCAN */}
       {!ro && <section className="card" aria-labelledby="h-scan">
         <h2 id="h-scan">2 · Unggah hasil scan jawaban</h2>
-        <p className="small muted">{drv ? <>Pilih level untuk membuka folder Drive <b>{program?.name}/Minggu {week}/&lt;Level&gt;</b>, lalu pilih file scan yang akan dinilai.</> : "PDF (satu murid satu halaman, boleh banyak halaman), atau gambar JPG/PNG satu murid satu file."} Murid dikenali dari NIS/nama di kertas, dan soalnya dari judul buku di kertas — tidak perlu file alokasi.</p>
+        <p className="small muted">{drv ? <>Pilih level untuk membuka folder Drive <b>{program?.name}/Minggu {week}/&lt;Level&gt;</b>, lalu pilih file scan yang akan diproses (dibaca saja; penilaian dilakukan admin setelah koreksi).</> : "PDF (satu murid satu halaman, boleh banyak halaman), atau gambar JPG/PNG satu murid satu file."} Murid dikenali dari NIS/nama di kertas, dan soalnya dari judul buku di kertas — tidak perlu file alokasi.</p>
         {drv ? (
           <div className="row" style={{ marginTop: 8 }}>
             {(["Pemula", "Madya", "Mahir"] as const).map((l) => (
@@ -284,7 +284,7 @@ export default function AsesmenTab() {
               </ul>
             )}
             <div className="row">
-              <button className="btn primary" disabled={!pick.sel.size || !!pickBusy} onClick={useDriveFiles}>{pickBusy === "ambil" ? "Mengambil dari Drive…" : `Nilai ${pick.sel.size} file`}</button>
+              <button className="btn primary" disabled={!pick.sel.size || !!pickBusy} onClick={useDriveFiles}>{pickBusy === "ambil" ? "Mengambil dari Drive…" : `Proses ${pick.sel.size} file`}</button>
               <button className="btn" disabled={!!pickBusy} onClick={() => openPick(pick.level)}>Segarkan</button>
               <button className="btn" onClick={() => setPick(null)}>Tutup</button>
             </div>
@@ -301,7 +301,7 @@ export default function AsesmenTab() {
         {qv && qv.total > 0 && (
           <div style={{ marginTop: 14 }} aria-live="polite">
             <div className="row between small">
-              <b>{active ? "AI sedang membaca dan menilai…" : "Penilaian selesai"}</b>
+              <b>{active ? "AI sedang membaca…" : "Pembacaan selesai"}</b>
               <span>{qv.done} dari {qv.total} lembar{active && qv.eta ? ` · sisa ± ${fmtEta(qv.eta)}` : ""}</span>
             </div>
             <div className={`bar ${active ? "busy" : "done"}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pct}%` }} /></div>
@@ -350,7 +350,7 @@ export default function AsesmenTab() {
       {ro && wi && (
         <div className="card">
           <div className="row">
-            <span className="pill ok">{wi.graded} lembar dinilai</span>
+            <span className="pill ok">{wi.graded} lembar dibaca</span>
             {wi.avg !== null && <span className="pill info">rata-rata {wi.avg}</span>}
             <span className="pill">{wi.soal} daftar soal</span>
           </div>

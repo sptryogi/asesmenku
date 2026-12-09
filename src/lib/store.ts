@@ -145,11 +145,12 @@ export const toKeys = (qs: string[]): Key[] => qs.map((question, i) => ({ no: i 
 export type SheetFull = {
   id: number; program_id: number; student_id: number; week: number; level: Level; title: string; book_id: number | null; book_title: string | null; source: "buku" | "ai";
   nis: string; name: string; kelas: string; questions: string[]; ocr: Ocr | null; answers: string[] | null; grade: GradeStored | null;
-  score: number | null; status: "dinilai" | "perlu_cek" | "dikonfirmasi"; note: string | null; scan_type: string | null; has_scan: boolean; updated_at: string; edited_at: string | null;
+  score: number | null; status: "dibaca" | "dinilai" | "perlu_cek" | "dikonfirmasi"; note: string | null; scan_type: string | null; has_scan: boolean; updated_at: string; edited_at: string | null;
+  corrected_by: string | null; corrected_at: string | null;
 };
 
 const BASE = `SELECT s.id, s.program_id, s.student_id, s.week, s.level, s.title, s.book_id, (SELECT title FROM ak_books WHERE id = s.book_id) AS book_title, s.source, st.nis, st.name, st.kelas, s.questions, s.ocr, s.answers, s.grade,
-       s.score::float AS score, s.status, (CASE WHEN s.source = 'buku' THEN btrim(regexp_replace(s.note, 'Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\\.( Judul terdekat di Pustaka:.*?bila itu bukunya\\.)?\\s*', '', 'g')) ELSE s.note END) AS note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at
+       s.score::float AS score, s.status, (CASE WHEN s.source = 'buku' THEN btrim(regexp_replace(s.note, 'Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\\.( Judul terdekat di Pustaka:.*?bila itu bukunya\\.)?\\s*', '', 'g')) ELSE s.note END) AS note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at, s.corrected_by, s.corrected_at::text AS corrected_at
   FROM ak_sheets s JOIN ak_students st ON st.id = s.student_id`;
 const rank = (l: string) => ["Pemula", "Madya", "Mahir"].indexOf(l);
 const order = (a: SheetFull, b: SheetFull) => rank(a.level) - rank(b.level) || a.nis.localeCompare(b.nis, "id", { numeric: true }) || a.id - b.id;
@@ -160,6 +161,8 @@ function cleanSheet(s: SheetFull): SheetFull {
   if (s.ocr) s.ocr = { ...s.ocr, jawaban: noFooter(s.ocr.jawaban) ?? [], pertanyaan: noFooter(s.ocr.pertanyaan) as string[] | undefined };
   s.answers = noFooter(s.answers) as string[] | null;
   s.questions = noFooter(s.questions) ?? [];
+  // "ditahan" sudah tidak dipakai (penilaian hanya dijalankan admin setelah koreksi); data lama dibersihkan saat dibaca
+  if (s.grade) s.grade = { ...s.grade, butir: s.grade.butir.map((b) => ({ ...b, tahan: false })), aspek: Object.fromEntries(Object.entries(s.grade.aspek).map(([k, v]) => [k, { ...v, tahan: [] }])) as never };
   return s;
 }
 export async function sheetsOfWeek(programId: number, week: number): Promise<SheetFull[]> {
@@ -184,7 +187,7 @@ export async function scanOf(programId: number, id: number): Promise<{ b64: stri
 
 export async function upsertSheet(a: {
   programId: number; studentId: number; week: number; level: string; title: string; bookId: number | null; source: "buku" | "ai"; questions: string[];
-  scanB64: string; scanType: string; ocr: Ocr; answers: string[]; grade: GradeStored; status: "dinilai" | "perlu_cek"; note: string;
+  scanB64: string; scanType: string; ocr: Ocr; answers: string[]; grade: GradeStored | null; status: "dibaca" | "dinilai" | "perlu_cek"; note: string;
 }): Promise<number> {
   const q = await db();
   const r = await q.query(
@@ -193,9 +196,9 @@ export async function upsertSheet(a: {
      ON CONFLICT (program_id, week, student_id) DO UPDATE SET
        level = EXCLUDED.level, title = EXCLUDED.title, book_id = EXCLUDED.book_id, source = EXCLUDED.source, questions = EXCLUDED.questions,
        scan_b64 = EXCLUDED.scan_b64, scan_type = EXCLUDED.scan_type, ocr = EXCLUDED.ocr, answers = EXCLUDED.answers, grade = EXCLUDED.grade,
-       score = EXCLUDED.score, status = EXCLUDED.status, note = EXCLUDED.note, edited_at = NULL, updated_at = now()
+       score = EXCLUDED.score, status = EXCLUDED.status, note = EXCLUDED.note, edited_at = NULL, corrected_by = NULL, corrected_at = NULL, updated_at = now()
      RETURNING id`,
-    [a.programId, a.week, a.studentId, a.level, a.title, a.bookId, a.source, JSON.stringify(a.questions), a.scanB64, a.scanType, JSON.stringify(a.ocr), JSON.stringify(a.answers), JSON.stringify(a.grade), a.grade.total, a.status, a.note.slice(0, 500)],
+    [a.programId, a.week, a.studentId, a.level, a.title, a.bookId, a.source, JSON.stringify(a.questions), a.scanB64, a.scanType, JSON.stringify(a.ocr), JSON.stringify(a.answers), a.grade ? JSON.stringify(a.grade) : null, a.grade?.total ?? null, a.status, a.note.slice(0, 500)],
   );
   return r[0].id as number;
 }
@@ -212,9 +215,13 @@ export async function questionSetById(programId: number, id: number): Promise<{ 
   return r[0] ?? null;
 }
 
-export async function updateSheet(id: number, a: { answers: string[]; grade: GradeStored; status: "dinilai" | "perlu_cek" | "dikonfirmasi"; note?: string | null; book?: { id: number | null; source: "buku" | "ai" } }): Promise<void> {
+export async function updateSheet(id: number, a: { answers: string[]; grade: GradeStored | null; status: "dibaca" | "dinilai" | "perlu_cek" | "dikonfirmasi"; note?: string | null; book?: { id: number | null; source: "buku" | "ai" }; by?: string }): Promise<void> {
   const q = await db();
-  await q.query(`UPDATE ak_sheets SET answers = $2::jsonb, grade = $3::jsonb, score = $4, status = $5, note = COALESCE($6, note), book_id = CASE WHEN $7::boolean THEN $8 ELSE book_id END, source = CASE WHEN $7::boolean THEN $9 ELSE source END, edited_at = now(), updated_at = now() WHERE id = $1`, [id, JSON.stringify(a.answers), JSON.stringify(a.grade), a.grade.total, a.status, a.note ?? null, !!a.book, a.book?.id ?? null, a.book?.source ?? "ai"]);
+  await q.query(
+    `UPDATE ak_sheets SET answers = $2::jsonb, grade = $3::jsonb, score = $4, status = $5, note = COALESCE($6, note), book_id = CASE WHEN $7::boolean THEN $8 ELSE book_id END, source = CASE WHEN $7::boolean THEN $9 ELSE source END,
+       corrected_by = COALESCE($10, corrected_by), corrected_at = CASE WHEN $10::text IS NULL THEN corrected_at ELSE now() END, edited_at = now(), updated_at = now() WHERE id = $1`,
+    [id, JSON.stringify(a.answers), a.grade ? JSON.stringify(a.grade) : null, a.grade?.total ?? null, a.status, a.note ?? null, !!a.book, a.book?.id ?? null, a.book?.source ?? "ai", a.by ?? null],
+  );
 }
 
 // ---------- rekap ----------

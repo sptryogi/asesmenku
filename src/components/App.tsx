@@ -8,6 +8,8 @@ import { Brand } from "./Logo";
 import MuridTab from "./MuridTab";
 import ProgramTab from "./ProgramTab";
 import RekapTab from "./RekapTab";
+import Login from "./Login";
+import UsersPanel from "./UsersPanel";
 import { AppCtx, api, post, type Role } from "./ui";
 
 const TABS = [
@@ -16,6 +18,7 @@ const TABS = [
   { id: "murid", label: "Murid", d: "M16 11a4 4 0 10-8 0 4 4 0 008 0zM4 20a8 8 0 0116 0" },
   { id: "buku", label: "Pustaka Buku", d: "M12 6v14M12 6C10 4 6 4 3 5v14c3-1 7-1 9 1 2-2 6-2 9-1V5c-3-1-7-1-9 1z" },
   { id: "rekap", label: "Rekap", d: "M5 20V10M12 20V4M19 20v-7" },
+  { id: "user", label: "Pengguna", d: "M17 20v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 10a4 4 0 100-8 4 4 0 000 8zM21 20v-2a4 4 0 00-3-3.9M16 2.1a4 4 0 010 7.8" },
 ] as const;
 const VIEWER_TABS = ["asesmen", "rekap"];
 type TabId = (typeof TABS)[number]["id"];
@@ -27,7 +30,7 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [err, setErr] = useState("");
   const [role, setRole] = useState<Role | null | undefined>(undefined);
-  const [needPin, setNeedPin] = useState(false);
+  const [me, setMe] = useState("");
 
   const reload = useCallback(async () => {
     const r = await api<Program[]>("/api/programs");
@@ -50,11 +53,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    api<{ role: Role | null; pin: boolean }>("/api/role").then((r) => { setRole(r.ok ? r.data.role : null); setNeedPin(!!r.data?.pin); });
+    api<{ user: { role: Role; name: string } | null }>("/api/auth/me").then((r) => { setRole(r.ok && r.data.user ? r.data.user.role : null); setMe(r.ok && r.data.user ? r.data.user.name : ""); });
   }, []);
 
   useEffect(() => {
-    if (!role) return;
+    if (!role || role === "superadmin") return;
     reload();
     const h = location.hash.replace("#", "") as TabId;
     if (TABS.some((t) => t.id === h)) setTab(h);
@@ -68,20 +71,22 @@ export default function App() {
   };
   const program = programs.find((p) => p.id === pid) ?? null;
   const tabs = role === "viewer" ? TABS.filter((t) => VIEWER_TABS.includes(t.id)) : TABS;
-  const pick = async (r: Role | null, pin?: string) => {
-    const x = await post("/api/role", { role: r, pin });
-    if (!x.ok) return x.error ?? "Gagal.";
-    setRole(r);
-    if (!r) { setPrograms([]); setPid(null); setLoaded(false); }
-    if (r === "viewer" && !VIEWER_TABS.includes(tab)) setTab("asesmen");
-    return "";
+  const logout = async () => {
+    await post("/api/auth/logout", {});
+    setRole(null); setMe(""); setPrograms([]); setPid(null); setLoaded(false);
   };
 
   if (role === undefined) return <main className="container main"><p className="muted">Memuat…</p></main>;
-  if (role === null) return <RolePicker needPin={needPin} onPick={pick} />;
+  if (role === null) return <Login onDone={(r, n) => { setRole(r); setMe(n); }} />;
+  if (role === "superadmin") return (
+    <AppCtx.Provider value={{ program: null, programs: [], reload: async () => {}, go: () => {}, role, me }}>
+      <header className="site-header"><div className="container"><div className="bar-top"><Brand size={38} /><div className="prog-pick"><span className="pill info">Superadmin</span><button className="btn sm" onClick={logout}>Keluar</button></div></div></div></header>
+      <main className="container main"><UsersPanel /></main>
+    </AppCtx.Provider>
+  );
 
   return (
-    <AppCtx.Provider value={{ program, programs, reload, go, role }}>
+    <AppCtx.Provider value={{ program, programs, reload, go, role, me }}>
       <header className="site-header">
         <div className="container">
           <div className="bar-top">
@@ -108,8 +113,8 @@ export default function App() {
               </div>
             )}
             <div className="prog-pick">
-              <span className={`pill ${role === "operator" ? "info" : ""}`}>{role === "operator" ? "Pemroses" : "Pelihat"}</span>
-              <button className="btn sm" onClick={() => pick(null)}>Ganti peran</button>
+              <span className={`pill ${role === "operator" ? "info" : ""}`}>{me} · {role === "operator" ? "Admin" : "Pelihat"}</span>
+              <button className="btn sm" onClick={logout}>Keluar</button>
             </div>
           </div>
           <nav className="tabs" aria-label="Menu utama">
@@ -133,43 +138,10 @@ export default function App() {
             {role === "operator" && tab === "murid" && <MuridTab />}
             {role === "operator" && tab === "buku" && <BukuTab />}
             {tab === "rekap" && <RekapTab />}
+            {role === "operator" && tab === "user" && <UsersPanel />}
           </>
         )}
       </main>
     </AppCtx.Provider>
-  );
-}
-
-function RolePicker({ needPin, onPick }: { needPin: boolean; onPick: (r: Role, pin?: string) => Promise<string> }) {
-  const [pin, setPin] = useState("");
-  const [ask, setAsk] = useState(false);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const go = async (r: Role) => {
-    setBusy(true);
-    setErr(await onPick(r, pin));
-    setBusy(false);
-  };
-  return (
-    <main className="container main" style={{ maxWidth: 560 }}>
-      <div style={{ textAlign: "center", margin: "30px 0 18px" }}><Brand size={52} /></div>
-      <div className="card">
-        <h1 style={{ fontSize: 22, marginBottom: 4 }}>Masuk sebagai</h1>
-        <p className="small muted">Pilih peran Anda. Anda dapat menggantinya kapan saja lewat tombol “Ganti peran”.</p>
-        <button className="btn primary" style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", padding: 14, height: "auto", marginTop: 10, borderRadius: 14, fontWeight: 400 }} disabled={busy} onClick={() => (needPin ? setAsk(true) : go("operator"))}>
-          <span><b>Pemroses</b><br /><span className="small" style={{ opacity: 0.9 }}>Membuat program, unggah murid/buku/soal/scan, mengoreksi dan menilai ulang.</span></span>
-        </button>
-        {ask && (
-          <form className="row" style={{ marginTop: 8 }} onSubmit={(e) => { e.preventDefault(); go("operator"); }}>
-            <input className="input" type="password" inputMode="numeric" autoFocus placeholder="PIN pemroses" value={pin} onChange={(e) => setPin(e.target.value)} aria-label="PIN pemroses" style={{ maxWidth: 220 }} />
-            <button className="btn primary" disabled={busy || !pin}>Masuk</button>
-          </form>
-        )}
-        <button className="btn" style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", padding: 14, height: "auto", marginTop: 10, borderRadius: 14, fontWeight: 400 }} disabled={busy} onClick={() => go("viewer")}>
-          <span><b>Pelihat</b><br /><span className="small muted">Hanya melihat progres mingguan, hasil, dan rekap; boleh mengunduh Folder Asli &amp; Hasil Penilaian.</span></span>
-        </button>
-        {err && <div className="notice err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
-      </div>
-    </main>
   );
 }

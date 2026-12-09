@@ -1,12 +1,11 @@
 // Antrean penilaian latar belakang. Unggahan hanya disimpan (cepat); OCR & penilaian AI dikerjakan di sini,
 // oleh SATU pekerja sekaligus (dijaga "lease" di ak_settings) agar tidak membanjiri API penilai.
 import { db } from "./db";
-import { assessAnswers, transcribeScan } from "./grader";
-import { nameOk, total } from "./assess";
+import { transcribeScan } from "./grader";
+import { nameOk, UNREADABLE } from "./assess";
 import { fileNames, looseStudent, matchStudent, sameTitle } from "./match";
-import { pickExcerpts } from "./knowledge";
 import { resolveSet } from "./soalparse";
-import { bookBody, findBookFor, getProgram, nearBooks, setsOfWeek, sheetByStudent, toKeys, upsertSheet } from "./store";
+import { getProgram, setsOfWeek, sheetByStudent, upsertSheet } from "./store";
 import { driveOn, syncSheet } from "./gdrive";
 import type { Ocr } from "./assess";
 import { scanQuestions } from "./soalparse";
@@ -104,7 +103,6 @@ async function gradeItem(it: Item): Promise<Outcome> {
     if (sq.read < 10) notes.push(`Hanya ${sq.read} dari 10 soal pada kertas yang terbaca; periksa.`);
     if (!paperTitle) notes.push("Judul buku di kertas tidak terbaca; isi judul agar buku di Pustaka dapat dipakai.");
   }
-  const keys = toKeys(questions);
   const conflict: Ocr["conflict"] = res.alt ? { kind: "list", setId: res.alt.setId, title: res.alt.title } : undefined;
   if (res.set && res.alt) {
     // judul di kertas berbeda dari PDF murid, tetapi ada soal bersudul sama dengan kertas: itu yang dipakai; PDF murid jadi pilihan lain
@@ -112,34 +110,19 @@ async function gradeItem(it: Item): Promise<Outcome> {
   }
   const ocrStored: Ocr = { ...ocr, qsrc, setId: res.set?.id, conflict };
 
-  // Acuan: isi buku di Pustaka bila ada, kalau tidak AI memakai pengetahuannya sendiri.
-  const fb = await findBookFor(title, questions, ocr.judul);
-  const book = fb.book;
-  const body = book ? await bookBody(book.id) : null;
-  const excerpts = body ? pickExcerpts(body, questions, ocr.jawaban) : null;
-
-  // Tahap 2: penilaian teks; skor hanya 0/5/10.
-  const as = await assessAnswers(target.level, title, keys, ocr.jawaban, excerpts);
-  if (!as.ok) return retry(as.error);
-
+  // Tahap 1 selesai di sini: lembar HANYA dibaca (transkrip OCR + murid + soal). Penilaian AI dijalankan admin lewat tombol "Nilai"
+  // setelah jawaban dikoreksi, jadi tidak ada skor di tahap ini.
   if (!viaFile && !nameOk(ocr.nama, target.name)) notes.push(`Nama di kertas "${ocr.nama}" berbeda dari ${target.name}; pastikan lembar ini benar milik murid tersebut.`);
   if (res.set && !res.alt && ocr.judul && !sameTitle(ocr.judul, title)) notes.push(`Judul di kertas "${ocr.judul}" berbeda dari soal "${title}".`);
-  if (as.a.butir.some((b) => b.tahan)) notes.push("Ada jawaban yang tidak terbaca.");
+  if (ocr.jawaban.some((x) => x.includes(UNREADABLE))) notes.push("Ada kata yang tidak terbaca; periksa dengan scan asli lalu perbaiki.");
   if (ocr.perluCek) notes.push(ocr.alasan || "Scan kurang jelas.");
-  if (fb.warn) notes.push(fb.warn);
-  if (!body) {
-    const near = await nearBooks(title);
-    notes.push(`Teks buku "${title}" belum ada di Pustaka; AI memakai pengetahuannya sendiri.${near.length ? ` Judul terdekat di Pustaka: ${near.map((x) => `"${x}"`).join(", ")} — samakan judulnya bila itu bukunya.` : ""}`);
-  }
 
-  const status = notes.some((n) => !/^(Teks buku|Soal diambil dari kertas \(tidak ada)/.test(n)) ? "perlu_cek" : "dinilai";
-  const sum = total(as.a.butir);
+  const status = notes.some((n) => !/^Soal diambil dari kertas \(tidak ada/.test(n)) ? "perlu_cek" : "selesai";
   await upsertSheet({
-    programId: it.program_id, studentId: target.id, week: it.week, level: target.level, title: title, bookId: book?.id ?? null, source: body ? "buku" : "ai",
-    questions, scanB64: it.image_b64, scanType: it.media_type, ocr: ocrStored, answers: ocr.jawaban,
-    grade: { ...as.a, total: sum, nisRead: ocr.nis, namaRead: ocr.nama, judulRead: ocr.judul }, status, note: notes.join(" "),
+    programId: it.program_id, studentId: target.id, week: it.week, level: target.level, title, bookId: null, source: "ai",
+    questions, scanB64: it.image_b64, scanType: it.media_type, ocr: ocrStored, answers: ocr.jawaban, grade: null, status: "dibaca", note: notes.join(" "),
   });
-  return { status: status === "perlu_cek" ? "perlu_cek" : "selesai", student: target.id, score: sum, note: notes.join(" ") };
+  return { status, student: target.id, note: notes.join(" ") };
 }
 
 /** Kerjakan antrean sampai habis atau waktu `budgetMs` habis. Mengembalikan true bila masih ada yang menunggu. */

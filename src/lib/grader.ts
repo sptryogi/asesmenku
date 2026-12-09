@@ -1,4 +1,4 @@
-import { assessPrompt, ocrPrompt, parseAssessment, parseOcr, type Assessment, type Key, type Ocr } from "./assess";
+import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 const ENDPOINT = `${(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "")}/chat/completions`;
@@ -38,11 +38,28 @@ export async function transcribeScan(image: Buffer, mediaType: string): Promise<
   return ocr ? { ok: true, ocr } : { ok: false, error: `Hasil baca scan tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"` };
 }
 
-/** Tahap 2: menilai jawaban (teks) terhadap isi buku. Murah; dipakai ulang saat jawaban diedit. */
-export async function assessAnswers(level: string, title: string, keys: Key[], answers: string[], excerpts: string | null): Promise<{ ok: true; a: Assessment } | { ok: false; error: string }> {
-  const r = await ask(assessPrompt(level, title, keys, answers, excerpts), 4000);
+/**
+ * Tahap 2: menilai jawaban (teks) terhadap isi buku; dijalankan admin setelah koreksi. `prev` = penilaian sebelumnya dengan acuan yang sama:
+ * soal yang jawabannya tidak berubah dikunci agar skornya tidak berubah-ubah. `body` = teks buku penuh untuk memverifikasi kutipan model.
+ */
+export async function assessAnswers(level: string, title: string, keys: Key[], answers: string[], excerpts: string | null, prev?: Prev | null, body?: string | null): Promise<{ ok: true; a: Assessment; unverified: number[] } | { ok: false; error: string }> {
+  const r = await ask(assessPrompt(level, title, keys, answers, excerpts, prev), 5000);
   if (!r.ok) return r;
-  const a = parseAssessment(r.text, answers);
-  if (!a) console.error("Penilaian tidak terbaca. Balasan model:", r.text.slice(0, 500));
-  return a ? { ok: true, a } : { ok: false, error: `Hasil penilaian tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"` };
+  const a = parseAssessment(r.text, answers, prev);
+  if (!a) {
+    console.error("Penilaian tidak terbaca. Balasan model:", r.text.slice(0, 500));
+    return { ok: false, error: `Hasil penilaian tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"` };
+  }
+  const unverified: number[] = [];
+  if (body) {
+    const bn = norm(body);
+    for (const b of a.butir) {
+      if (b.verif !== undefined && prev?.butir[b.no - 1]?.kutipan === b.kutipan) continue; // dikunci: hasil verifikasi lama dipakai
+      const opinion = ASPEK_SOAL.berpikir_kritis.includes(b.no);
+      const f = b.kutipan ? quoteFound(bn, b.kutipan) : null;
+      b.verif = f === true || (opinion && !b.kutipan);
+      if (!b.verif) unverified.push(b.no);
+    }
+  }
+  return { ok: true, a, unverified };
 }

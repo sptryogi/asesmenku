@@ -11,6 +11,6 @@ export const GET = guard(async (req: Request) => {
   if (!Number.isInteger(week)) return fail("Minggu tidak valid.");
   const rows = await sheetsOfWeek(p.id, week);
   return json(
-    rows.map((s) => ({ id: s.id, student_id: s.student_id, nis: s.nis, name: s.name, kelas: s.kelas, level: s.level, title: s.title, status: s.status, total: s.score, edited: !!s.edited_at, has_scan: s.has_scan, note: s.note, source: s.source })),
+    rows.map((s) => ({ id: s.id, student_id: s.student_id, nis: s.nis, name: s.name, kelas: s.kelas, level: s.level, title: s.title, status: s.status, total: s.score, edited: !!s.edited_at, has_scan: s.has_scan, note: s.note, source: s.source, corrected_by: s.corrected_by, graded: !!s.grade })),
   );
 });

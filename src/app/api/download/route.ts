@@ -1,4 +1,4 @@
-import { FILE_NAMES, buildDocx, buildPdf, safe, toDocInput } from "@/lib/docs";
+import { FILE_NAMES, buildDocx, buildPdf, safe, toDocInput, toReadInput } from "@/lib/docs";
 import { fail, guard, num, programOr404 } from "@/lib/http";
 import { scanOf, sheetById, sheetsOfWeek, type SheetFull } from "@/lib/store";
 import { fileResponse, zipResponse, type ZipEntry } from "@/lib/zip";
@@ -20,7 +20,12 @@ async function* entriesOf(s: SheetFull, root: { asli?: string; hasil?: string; p
     const sc = await scanOf(s.program_id, s.id);
     if (sc) yield { name: `${root.asli}/${s.level}/${nm}.${EXT[sc.type] ?? "jpg"}`, data: new Uint8Array(Buffer.from(sc.b64, "base64")) };
   }
-  if (!di) return;
+  if (!di) {
+    // baru dibaca (belum dinilai): hanya transkrip OCR dan jawaban editable
+    const rd = toReadInput(s);
+    if (root.hasil && rd) for (const n of [1, 2] as const) yield { name: `${root.hasil}/${s.level}/${nm}/${FILE_NAMES[n - 1]}`, data: await buildDocx(rd, n) };
+    return;
+  }
   if (root.hasil) {
     for (const n of [1, 2, 3, 4] as const) yield { name: `${root.hasil}/${s.level}/${nm}/${FILE_NAMES[n - 1]}`, data: await buildDocx(di, n) };
     yield { name: `${root.hasil}/${s.level}/${nm}/${nm}.pdf`, data: await buildPdf(di, await scanImg(s.program_id, s.id)) };
@@ -49,7 +54,11 @@ export const GET = guard(async (req: Request) => {
       return fileResponse(Buffer.from(sc.b64, "base64"), `${nm}.${EXT[sc.type] ?? "jpg"}`, sc.type);
     }
     const di = toDocInput(s);
-    if (!di) return fail("Lembar belum selesai dinilai.", 409);
+    if (!di) {
+      const rd = toReadInput(s);
+      if ((file === "1" || file === "2") && rd) return fileResponse(await buildDocx(rd, Number(file) as 1 | 2), `${nm}_${FILE_NAMES[Number(file) - 1]}`, DOCX);
+      return fail("Lembar belum dinilai. Koreksi jawabannya lalu tekan Nilai.", 409);
+    }
     if (file === "1" || file === "2" || file === "3" || file === "4") return fileResponse(await buildDocx(di, Number(file) as 1 | 2 | 3 | 4), `${nm}_${FILE_NAMES[Number(file) - 1]}`, DOCX);
     if (file === "pdf") return fileResponse(await buildPdf(di, await scanImg(p.id, s.id)), `${nm}.pdf`, "application/pdf");
     // full: semua berkas satu murid (scan asli + 4 docx + PDF)
