@@ -11,7 +11,7 @@ export function parseBoxes(raw: string): Box[] {
 
 const FOOT = /(?:\bN\s?L\s*[|Il]\s*A\s*:|NUSALITERASI|NLB\s*-|\bNAMA\s*:|\bTANGGAL\s*:)/i;
 
-/** Pita jawaban soal 1..10 dalam skala 0-1000 (atas, bawah), atau null bila 10 soal tidak ditemukan dengan yakin. */
+/** Pita jawaban soal 1..10 (skala 0-1000), atau null bila 10 soal tidak ditemukan dengan yakin. */
 export function answerBands(boxes: Box[]): { top: number; bottom: number }[] | null {
   const q: Box[] = [];
   let last = -1;
@@ -24,9 +24,9 @@ export function answerBands(boxes: Box[]): { top: number; bottom: number }[] | n
   const bands: { top: number; bottom: number }[] = [];
   for (let i = 0; i < 10; i++) {
     const nextTop = i < 9 ? q[i + 1].y1 : (boxes.find((x) => x.y1 > q[9].y2 && FOOT.test(x.t))?.y1 ?? Math.min(1000, q[9].y2 + 120));
-    // lanjutan soal (baris cetak kedua) ikut dibuang dari pita: ikuti rantai kotak yang menempel di bawah soal
+    // baris cetak lanjutan soal (soal 2 baris) dibuang dari pita
     let end = q[i].y2;
-    for (const b of boxes) if (b.y1 >= q[i].y1 && b.y1 < nextTop && b.x1 < 260 && b.y1 - end < 14 && b.y1 >= end - 6 && b !== q[i]) end = Math.max(end, b.y2);
+    for (const b of boxes) if (b !== q[i] && b.y1 >= q[i].y1 && b.y1 < nextTop && b.x1 < 260 && b.y1 - end < 14 && b.y1 >= end - 6) end = Math.max(end, b.y2);
     const top = end + 2, bottom = nextTop - 3;
     if (bottom - top < 12) return null;
     bands.push({ top, bottom });
@@ -34,7 +34,7 @@ export function answerBands(boxes: Box[]): { top: number; bottom: number }[] | n
   return bands;
 }
 
-/** Potong gambar jadi 10 JPEG (lebar penuh kertas, diperbesar & dipertegas). */
+/** Potong gambar jadi 10 JPEG (lebar penuh kertas, diperbesar, dipertegas). */
 export async function cropAnswers(image: Buffer, bands: { top: number; bottom: number }[]): Promise<Buffer[] | null> {
   let sharp: typeof import("sharp").default;
   try { sharp = (await import("sharp")).default; } catch { return null; }
@@ -47,7 +47,7 @@ export async function cropAnswers(image: Buffer, bands: { top: number; bottom: n
     const top = Math.max(0, Math.round((b.top / 1000) * H) - 4), bottom = Math.min(H, Math.round((b.bottom / 1000) * H) + 4);
     const left = Math.round(W * 0.04), width = Math.round(W * 0.92), height = bottom - top;
     if (height < 20) return null;
-    out.push(await sharp(base).extract({ left, top, width, height }).resize({ width: Math.min(2400, Math.round(width * 1.6)) }).normalise().jpeg({ quality: 92 }).toBuffer());
+    out.push(await sharp(base).extract({ left, top, width, height }).resize({ width: Math.min(2400, Math.round(width * 1.6)) }).normalise().sharpen({ sigma: 1.1, m1: 0.8, m2: 2.5 }).jpeg({ quality: 92 }).toBuffer());
   }
   return out;
 }

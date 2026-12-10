@@ -136,3 +136,6 @@ Unggah/pilih file dari Drive → **Proses** (hanya OCR; Hasil Penilaian baru ber
 Refresh token tidak perlu lagi ditempel di Vercel. Di tab **Asesmen**, admin klik **Hubungkan Google Drive** (atau **Otorisasi ulang** bila token kedaluwarsa), pilih akun pemilik Drive, setujui; token baru tersimpan di database dan langsung dipakai. `GOOGLE_REFRESH_TOKEN` di env tinggal cadangan (token di database diutamakan).
 Syarat satu kali di Google Cloud → Credentials → OAuth client → **Authorized redirect URIs**, tambahkan `https://<alamat-aplikasi>/api/drive/callback`. Env yang tetap wajib: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GDRIVE_SEKOLAH_ID`.
 Selama Drive belum terhubung / token mati, tombol upload otomatis kembali ke pemilih file di komputer. Agar token tidak mati tiap 7 hari, ubah status OAuth consent screen dari *Testing* ke **In production**.
+
+## Cara OCR tulisan tangan
+Tiap lembar: (1) seluruh lembar dibaca untuk identitas, soal cetak, dan jawaban cadangan; (2) posisi soal cetak dicari dengan OCR khusus DeepSeek, lalu tiap baris jawaban dipotong **tanpa teks soal**, diperbesar/dipertegas, dan dibaca huruf demi huruf lalu kata (supaya tidak menebak dari bunyi soal). Bila (2) gagal, hasil (1) dipakai. Env opsional: `GEMINI_API_KEY` (+ `GEMINI_MODEL`) agar Gemini yang membaca potongan, `DEEPSEEK_OCR_MODEL`, `DEEPSEEK_OCR_MODE=chat` (matikan pemotongan).
