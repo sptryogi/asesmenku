@@ -1,4 +1,4 @@
-import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
+import { assessPrompt, norm, ocrPrompt, ocrTextPrompt, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 const ENDPOINT = `${(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "")}/chat/completions`;
@@ -30,7 +30,42 @@ async function ask(content: unknown, max: number, model: string = MODEL): Promis
 }
 
 /** Tahap 1: OCR tulisan tangan -> transkrip apa adanya (tanpa menilai, tanpa memperbaiki). */
+const BASE = (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "");
+
+/** OCR khusus DeepSeek (POST /v1/tools/ocr): mengembalikan teks mentah per halaman beserta koordinat. */
+async function ocrApi(image: Buffer, mediaType: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const key = process.env.DEEPSEEK_API_KEY;
+  if (!key) return { ok: false, error: "DEEPSEEK_API_KEY belum diisi." };
+  try {
+    const fd = new FormData();
+    fd.append("purpose", "text_recognition");
+    fd.append("file", new Blob([new Uint8Array(image)], { type: mediaType }), `scan.${mediaType.includes("png") ? "png" : mediaType.includes("webp") ? "webp" : "jpg"}`);
+    const res = await fetch(`${BASE}/v1/tools/ocr`, { method: "POST", headers: { authorization: `Bearer ${key}` }, body: fd, signal: AbortSignal.timeout(170_000) });
+    const raw = await res.text();
+    if (!res.ok) return { ok: false, error: `OCR API kode ${res.status}: ${raw.slice(0, 120)}` };
+    const j = JSON.parse(raw.trim()) as { error?: { message?: string }; pages?: { text?: string; finish_reason?: string }[] };
+    if (j.error) return { ok: false, error: `OCR API: ${j.error.message ?? "gagal"}` };
+    const text = (j.pages ?? []).map((p) => p.text ?? "").join("\n").trim();
+    return text ? { ok: true, text } : { ok: false, error: "OCR API mengembalikan teks kosong." };
+  } catch (e) {
+    return { ok: false, error: `OCR API: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
+
+/**
+ * Baca scan. Mode "api" (bawaan): OCR khusus DeepSeek -> teks mentah + posisi -> disusun ke JSON tanpa mengubah kata.
+ * Bila OCR khusus gagal / hasilnya tak bisa disusun, otomatis memakai model chat bergambar. DEEPSEEK_OCR_MODE=chat memaksa cara lama.
+ */
 export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
+  if ((process.env.DEEPSEEK_OCR_MODE || "api") !== "chat") {
+    const o = await ocrApi(image, mediaType);
+    if (o.ok) {
+      const r = await ask(ocrTextPrompt(o.text), 4000);
+      const ocr = r.ok ? parseOcr(r.text) : null;
+      if (ocr) return { ok: true, ocr };
+      console.error("OCR API: penyusunan gagal, pakai model gambar.", r.ok ? r.text.slice(0, 200) : r.error);
+    } else console.error(o.error);
+  }
   const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL);
   if (!r.ok) return r;
   const ocr = parseOcr(r.text);

@@ -3,7 +3,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { itemsToLines, parseQuestionPage, identFromFilename, resolveSet } from "../src/lib/soalparse";
 import { matchStudent, normLevel, titleScore, pickTitle, sameTitle, looseStudent, fileNames } from "../src/lib/match";
 import { pickExcerpts } from "../src/lib/knowledge";
-import { parseAssessment, parseOcr, snap, stripFooter } from "../src/lib/assess";
+import { parseAssessment, parseOcr, ocrTextPrompt, snap, stripFooter } from "../src/lib/assess";
 import { parseStudents, templateXlsx } from "../src/lib/excel";
 import { buildDocx, buildPdf } from "../src/lib/docs";
 import { rekapXlsx, rekapPdf } from "../src/lib/rekap";
@@ -119,3 +119,8 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
   ok(parseAssessment('{"butir":[]}', Array(10).fill("a")) === null, "butir kurang → null");
 }
 
+
+{
+  const p = ocrTextPrompt("<｜ref｜>aji saka<｜/ref｜><｜box｜>[[10,20,30,40]]<｜/box｜>");
+  ok(p.includes("HASIL OCR MENTAH") && p.includes("aji saka") && p.includes("DILARANG menebak") && !p.startsWith("Ini foto"), "ocrTextPrompt memuat aturan OCR + teks mentah");
+}

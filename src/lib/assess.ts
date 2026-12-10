@@ -58,6 +58,12 @@ Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" dan 10 pada "pe
 {"nis":"","nama":"","level":"","judul":"","pertanyaan":["","","","","","","","","",""],"jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
 }
 
+/** Prompt penyusun: sama dengan ocrPrompt, tetapi masukannya teks hasil OCR mentah (bukan gambar). Aturan salin-persis tetap berlaku. */
+export function ocrTextPrompt(raw: string): string {
+  const head = `Di bawah ini HASIL OCR MENTAH satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor). Penanda <｜ref｜>teks<｜/ref｜><｜box｜>[[x1,y1,x2,y2]]<｜/box｜> berisi teks dan posisinya (skala 0-1000; y makin besar = makin ke bawah). Tulisan tangan murid untuk soal n berada di bawah soal n dan di atas soal n+1; pakai posisi untuk menentukan jawaban milik soal nomor berapa. JANGAN mengubah kata apa pun dari teks OCR itu: salin persis apa adanya.\n`;
+  return ocrPrompt().replace(/^Ini foto\/scan[^\n]*\n/, head) + `\n\nHASIL OCR MENTAH:\n<<<\n${raw.slice(0, 20000)}\n>>>`;
+}
+
 /**
  * Footer cetak lembar ("NL | A:<kode> | S:<uuid> | B:NLB-.. | C:6 | W:tgl | P:1/1 NUSALITERASI | ID:.. | NAMA:.. | LEVEL:.. | BUKU:.. | TANGGAL:..") bukan jawaban/soal.
  * Dipotong mulai dari tanda pertama yang cocok, walau OCR sedikit berbeda (spasi, "I" untuk "|", dll).
