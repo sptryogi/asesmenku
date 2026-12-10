@@ -85,7 +85,7 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
     // Excerpt buku TIDAK memakai jawaban murid (agar bahan penilaian sama setiap kali). Jawaban yang tak berubah dikunci skornya bila acuannya sama.
     const sameBook = !!s.grade && !!s.answers && s.book_id === (body ? bk!.id : null);
     const prev = sameBook ? { answers: s.answers!, butir: s.grade!.butir } : null;
-    const r = await assessAnswers(s.level, s.title, toKeys(s.questions), answers, body ? pickExcerpts(body, s.questions, [], 30000) : null, prev, body);
+    const r = await assessAnswers(s.level, s.title, toKeys(s.questions), answers, body ? pickExcerpts(body, s.questions, [], 45000) : null, prev, body);
     if (!r.ok) return fail(r.error, 502);
     grade = { ...r.a, total: total(r.a.butir), namaRead: s.ocr.nama, nisRead: s.ocr.nis, judulRead: s.ocr.judul };
     if (r.unverified.length) note = `${note ?? ""} Kutipan buku belum terverifikasi untuk nomor ${r.unverified.join(", ")}; periksa kunci jawabannya di tab Penilaian.`.trim();

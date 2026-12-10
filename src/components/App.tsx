@@ -18,7 +18,6 @@ const TABS = [
   { id: "murid", label: "Murid", d: "M16 11a4 4 0 10-8 0 4 4 0 008 0zM4 20a8 8 0 0116 0" },
   { id: "buku", label: "Pustaka Buku", d: "M12 6v14M12 6C10 4 6 4 3 5v14c3-1 7-1 9 1 2-2 6-2 9-1V5c-3-1-7-1-9 1z" },
   { id: "rekap", label: "Rekap", d: "M5 20V10M12 20V4M19 20v-7" },
-  { id: "user", label: "Pengguna", d: "M17 20v-2a4 4 0 00-4-4H7a4 4 0 00-4 4v2M10 10a4 4 0 100-8 4 4 0 000 8zM21 20v-2a4 4 0 00-3-3.9M16 2.1a4 4 0 010 7.8" },
 ] as const;
 const VIEWER_TABS = ["asesmen", "rekap"];
 type TabId = (typeof TABS)[number]["id"];
@@ -138,7 +137,6 @@ export default function App() {
             {role === "operator" && tab === "murid" && <MuridTab />}
             {role === "operator" && tab === "buku" && <BukuTab />}
             {tab === "rekap" && <RekapTab />}
-            {role === "operator" && tab === "user" && <UsersPanel />}
           </>
         )}
       </main>

@@ -2,7 +2,13 @@
 import { fold } from "./match";
 
 const STOP = new Set(["yang", "dengan", "untuk", "dari", "pada", "dalam", "atau", "adalah", "dapat", "kamu", "menurutmu", "jelaskan", "sebutkan", "apa", "siapa", "mengapa", "bagaimana", "kapan", "mana", "buku", "alasannya", "dalam", "akan", "oleh", "itu", "ini", "para", "bagian", "gagasan", "kaitkan"]);
-const words = (s: string) => [...new Set(fold(s).split(" ").filter((w) => w.length >= 4 && !STOP.has(w)))];
+// Kata dasar kasar: buang imbuhan umum agar "menyerah"/"penyerahan"/"menyerahkan" saling cocok.
+const stem = (w: string) => {
+  const p = w.replace(/^(meng|meny|mem|men|me|peng|peny|pem|pen|pe|ber|ter|di|ke|se)(?=.{4})/, "");
+  const q = p.replace(/(kan|nya|an|i)$/, "");
+  return q.length >= 4 ? q : p;
+};
+const words = (s: string) => [...new Set(fold(s).split(" ").filter((w) => w.length >= 4 && !STOP.has(w)).map(stem))];
 
 /** Bagi teks buku jadi potongan ±700 karakter berdasarkan kalimat. */
 export function chunkText(text: string, size = 700): string[] {
@@ -50,8 +56,12 @@ export function pickExcerpts(text: string, questions: string[], answers: string[
       })
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s)
-      .slice(0, 3);
-    scored.forEach((x, rank) => bump(x.i, 1000 + x.s - rank * 100));
+      .slice(0, 4);
+    scored.forEach((x, rank) => {
+      bump(x.i, 1000 + x.s - rank * 100);
+      // potongan sebelum dan sesudah ikut dibawa: jawaban sering menyambung ke kalimat sekitarnya
+      if (rank < 2) { if (x.i > 0) bump(x.i - 1, 500 + x.s - rank * 100); if (x.i < chunks.length - 1) bump(x.i + 1, 500 + x.s - rank * 100); }
+    });
   });
   const keep = [...prio.entries()].sort((a, b) => b[1] - a[1]);
   const chosen: number[] = [];

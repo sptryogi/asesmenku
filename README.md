@@ -16,7 +16,7 @@ Next.js 15 · Vercel · Neon (Postgres) · DeepSeek.
 Saat dibuka, pengguna memilih peran (bisa diganti lewat "Ganti peran"):
 - **Admin (pemroses)** — akses penuh. Admin inti: user `admin` (PIN awal `123`). Admin lain mendaftar lewat tab *Daftar admin* (nama + PIN), masuk dengan user `admin` + PIN sendiri setelah disetujui superadmin. Semua admin bekerja di sistem yang sama; tiap admin bebas memilih program/minggu sendiri.
 - **Superadmin** — user `superadmin` (PIN awal `53281`): menyetujui/menolak/menghapus admin dan pelihat (admin inti tidak bisa dihapus).
-- **Pelihat** — mendaftar (nama, user, program yang sudah ada, PIN), menunggu persetujuan admin/superadmin, lalu hanya melihat progres mingguan, hasil, dan rekap; boleh mengunduh Folder Asli, Hasil Penilaian, dan rekap. Semua perubahan data ditolak server (403), bukan hanya disembunyikan.
+- **Pelihat** — mendaftar (nama, user, program yang sudah ada, PIN), menunggu persetujuan superadmin, lalu hanya melihat progres mingguan, hasil, dan rekap; boleh mengunduh Folder Asli, Hasil Penilaian, dan rekap. Semua perubahan data ditolak server (403), bukan hanya disembunyikan.
 
 > PIN bawaan (123 / 53281) pendek dan tertulis di kode. Untuk produksi, isi `ADMIN_PIN`, `SUPERADMIN_PIN`, dan `SESSION_SECRET` di Vercel.
 

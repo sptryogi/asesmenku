@@ -8,11 +8,11 @@ const who = (req: Request) => ({ role: req.headers.get("x-ak-role"), name: decod
 const SEL = `SELECT u.id, u.role, u.username, u.name, u.program_id, p.name AS program_name, u.status, u.created_at::text AS created_at, u.decided_by
   FROM ak_users u LEFT JOIN ak_programs p ON p.id = u.program_id`;
 
-/** Superadmin melihat semua pendaftar; admin hanya pelihat. */
+/** Hanya superadmin (dijaga middleware): daftar semua pendaftar. */
 export const GET = guard(async (req: Request) => {
   const w = who(req);
   const q = await db();
-  const rows = (await q.query(`${SEL} ${w.role === "superadmin" ? "" : "WHERE u.role = 'viewer'"} ORDER BY (u.status = 'pending') DESC, u.id DESC`)) as UserRow[];
+  const rows = (await q.query(`${SEL} ORDER BY (u.status = 'pending') DESC, u.id DESC`)) as UserRow[];
   return json({ ok: true, users: rows });
 });
 

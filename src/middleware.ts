@@ -13,7 +13,7 @@ export async function middleware(req: NextRequest) {
   const deny = (m: string) => NextResponse.json({ ok: false, error: m }, { status: 403 });
   const read = req.method === "GET" || req.method === "HEAD";
   if (s.role === "superadmin" && !p.startsWith("/api/users")) return deny("Superadmin hanya mengelola pengguna.");
-  if (s.role === "operator" && p.startsWith("/api/users") && !read && req.method !== "PATCH" && req.method !== "DELETE") return deny("Tidak diizinkan.");
+  if (p.startsWith("/api/users") && s.role !== "superadmin") return deny("Hanya superadmin yang boleh mengelola pengguna.");
   if (s.role === "viewer") {
     if (!read) return deny("Pelihat hanya dapat melihat dan mengunduh.");
     if (!VIEWER_GET.some((x) => p === x || p.startsWith(x + "/"))) return deny("Tidak diizinkan untuk pelihat.");
