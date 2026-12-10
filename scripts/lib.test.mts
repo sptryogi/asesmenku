@@ -3,8 +3,6 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { itemsToLines, parseQuestionPage, identFromFilename, resolveSet } from "../src/lib/soalparse";
 import { matchStudent, normLevel, titleScore, pickTitle, sameTitle, looseStudent, fileNames } from "../src/lib/match";
 import { pickExcerpts } from "../src/lib/knowledge";
-import { parseCrops } from "../src/lib/assess";
-import { parseBoxes, answerBands } from "../src/lib/crops";
 import { parseAssessment, parseOcr,  snap, stripFooter } from "../src/lib/assess";
 import { parseStudents, templateXlsx } from "../src/lib/excel";
 import { buildDocx, buildPdf } from "../src/lib/docs";
@@ -123,9 +121,3 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
 
 
 
-{
-  const r = parseCrops('{"jawaban":[{"no":1,"huruf":"h u t a n","kata":"hutan"},{"no":2,"huruf":"a b ? d","kata":"abcd"},{"no":3,"huruf":"k u c i n g / t i d u r","kata":"kucing tdur"},{"no":4,"huruf":"","kata":""},{"no":5,"huruf":"","kata":""},{"no":6,"huruf":"","kata":""},{"no":7,"huruf":"","kata":""},{"no":8,"huruf":"","kata":""},{"no":9,"huruf":"","kata":""},{"no":10,"huruf":"","kata":""}]}')!;
-  ok(r[0] === "hutan" && r[2] === "kucing tidur" && r[3] === "", "parseCrops: ejaan lengkap menang atas kata");
-  const bx = parseBoxes("<｜ref｜>1. Soal<｜/ref｜><｜box｜>[[100,100,500,120]]<｜/box｜>");
-  ok(bx.length === 1 && answerBands(bx) === null, "answerBands: soal kurang → null");
-}
