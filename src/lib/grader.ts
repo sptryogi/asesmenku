@@ -53,11 +53,11 @@ async function ocrApi(image: Buffer, mediaType: string): Promise<{ ok: true; tex
 }
 
 /**
- * Baca scan. Mode "api" (bawaan): OCR khusus DeepSeek -> teks mentah + posisi -> disusun ke JSON tanpa mengubah kata.
- * Bila OCR khusus gagal / hasilnya tak bisa disusun, otomatis memakai model chat bergambar. DEEPSEEK_OCR_MODE=chat memaksa cara lama.
+ * Baca scan. Mode "api" (opsional, DEEPSEEK_OCR_MODE=api): OCR khusus DeepSeek -> teks mentah + posisi -> disusun ke JSON tanpa mengubah kata.
+ * Bila OCR khusus gagal / hasilnya tak bisa disusun, otomatis memakai model chat bergambar. Tanpa env itu (bawaan) memakai model chat bergambar seperti semula.
  */
 export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
-  if ((process.env.DEEPSEEK_OCR_MODE || "api") !== "chat") {
+  if (process.env.DEEPSEEK_OCR_MODE === "api") {
     const o = await ocrApi(image, mediaType);
     if (o.ok) {
       const r = await ask(ocrTextPrompt(o.text), 4000);
