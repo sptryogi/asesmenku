@@ -47,8 +47,8 @@ export function ocrPrompt(): string {
   return `Ini foto/scan satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor).
 Tugasmu HANYA menyalin (transkripsi/OCR) apa yang tertulis, BUKAN menilai dan BUKAN memperbaiki:
 1. Baca identitas di bagian atas kertas: NAMA murid (terpenting), LEVEL (Pemula/Madya/Mahir) bila ada, NIS dan kelas bila ada, serta judul buku. Susunan kolom bisa berbeda-beda; tulis apa adanya.
-2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, huruf demi huruf, termasuk salah eja, singkatan, bahasa sehari-hari/tidak baku, kata yang bukan kata sebenarnya, dan kalimat yang tidak utuh. Itu bukan kesalahan bacamu. Jangan membetulkan ejaan, jangan membakukan, jangan mengganti satu kata dengan kata lain yang lebih masuk akal atau lebih sesuai soal. Jangan menambah, membuang, menukar, menggabung, atau memecah kata.
-3. Jawaban murid sering salah atau tidak nyambung dengan soal; salin apa yang TERLIHAT di kertas, bukan apa yang seharusnya. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata. Baca goresan huruf demi huruf dari kiri ke kanan. Bila satu kata benar-benar tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin); lebih baik menandai ${UNREADABLE} daripada menebak kata yang terdengar masuk akal.
+2. Untuk soal 1-10, salin jawaban tulisan tangan PERSIS seperti tertulis, kata demi kata, huruf demi huruf: pertahankan salah eja, salah tata bahasa, singkatan, dan kalimat yang tidak utuh. JANGAN memperbaiki ejaan, tata bahasa, atau isi, jangan melengkapi kalimat, jangan merapikan.
+3. DILARANG menebak. Jangan memakai teks soal, isi buku, atau logika cerita untuk menentukan kata yang dibaca; jawaban murid bisa salah atau tidak nyambung dengan soal, dan itu harus disalin apa adanya. Baca hanya dari goresan yang terlihat. Bila sebuah kata tidak jelas, tulis ${UNREADABLE} untuk kata itu saja (kata lain tetap disalin). Jangan mengarang kalimat yang terdengar masuk akal.
 4. Jawaban kosong tulis "" (string kosong). Coretan yang dicoret murid tidak disalin.
 5. Di "jawaban" salin hanya tulisan tangan murid. Teks soal cetak JANGAN masuk ke "jawaban". ABAIKAN teks cetak lain: judul/kop lembar, nomor halaman, footer/catatan kaki di bagian bawah kertas (mis. baris kecil berbunyi "NL | A: | S: | B:... | NAMA:... | LEVEL:... | BUKU:... | TANGGAL:..." — JANGAN disalin ke jawaban mana pun), watermark, logo, tanggal cetak, dan petunjuk pengerjaan. Jawaban terakhir (soal 10) berhenti di tulisan tangan terakhir; apa pun yang tercetak di bawahnya BUKAN bagian jawaban.
 6. Salin juga teks SOAL cetak nomor 1-10 apa adanya ke "pertanyaan" (tanpa nomor, tanpa footer, tanpa tulisan tangan murid). Bila soal tidak tercetak/terbaca, tulis "".
@@ -91,35 +91,6 @@ export function stripFooter(t: string): { text: string; footer: string } {
   return { text: t.slice(0, at).replace(FOOTER_TAIL, "").replace(/[\s|]+$/, "").trim(), footer: t.slice(at) };
 }
 const fv = (f: string, k: string) => new RegExp(`${k}\\s*:\\s*([^|]*)`, "i").exec(f)?.[1]?.trim() ?? "";
-
-/** Pembacaan kedua, khusus jawaban: dieja huruf per huruf agar model membaca bentuk huruf, bukan menebak kata yang "masuk akal". */
-export function ocrSpellPrompt(): string {
-  return `Ini scan satu lembar jawaban murid (10 soal, tulisan tangan). Salin HANYA tulisan tangan murid pada jawaban soal 1-10, dieja HURUF PER HURUF persis seperti yang tergambar, tanpa memperbaiki apa pun.
-Aturan:
-- Tulis tiap kata sebagai huruf-huruf dipisah satu spasi, antar kata dipisah " / ". Tanda baca dan angka ditulis sebagai karakter sendiri. Contoh bentuk (bukan isi sebenarnya): "k u c i n g / t i d u r / ."
-- Eja apa yang terlihat, bukan apa yang seharusnya: salah eja, kata aneh, dan kata yang tidak nyambung dengan soal tetap dieja apa adanya. Jangan mengganti dengan kata yang lebih masuk akal.
-- Huruf yang benar-benar tidak jelas tulis [?]. Jawaban kosong tulis "".
-- Abaikan teks cetak (soal, judul, footer, nomor halaman) dan tulisan yang dicoret.
-Balas HANYA JSON: {"huruf":["...","...","...","...","...","...","...","...","...","..."]} tepat 10 elemen berurutan soal 1..10.`;
-}
-
-/** Gabungkan hasil ejaan menjadi teks biasa; kata yang memuat [?] menjadi ${UNREADABLE}. */
-export function parseSpell(text: string): string[] | null {
-  const j = json(text);
-  const raw = j?.huruf;
-  if (!Array.isArray(raw) || raw.length < 10) return null;
-  return Array.from({ length: 10 }, (_, i) =>
-    stripFooter(
-      String(raw[i] ?? "")
-        .split(/\s*\/\s*/)
-        .map((w) => (w.includes("[?]") ? UNREADABLE : w.replace(/\s+/g, "")))
-        .filter(Boolean)
-        .join(" ")
-        .replace(/\s+([.,!?;:])/g, "$1")
-        .trim(),
-    ).text.slice(0, 1500),
-  );
-}
 
 export function parseOcr(text: string): Ocr | null {
   const j = json(text);
