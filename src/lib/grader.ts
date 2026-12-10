@@ -8,14 +8,14 @@ export const graderReady = () => !!process.env.DEEPSEEK_API_KEY;
 type Ask = { ok: true; text: string } | { ok: false; error: string };
 
 /** Panggilan DeepSeek generik (teks, atau teks + 1 gambar). Mode berpikir dimatikan: ia memakai jatah max_tokens sehingga JSON bisa kosong/terpotong. */
-async function ask(content: unknown, max: number): Promise<Ask> {
+async function ask(content: unknown, max: number, model: string = MODEL): Promise<Ask> {
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key) return { ok: false, error: "DEEPSEEK_API_KEY belum diisi di Vercel (Settings → Environment Variables)." };
   try {
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: max, temperature: 0, thinking: { type: "disabled" }, messages: [{ role: "user", content }] }),
+      body: JSON.stringify({ model, max_tokens: max, temperature: 0, thinking: { type: "disabled" }, messages: [{ role: "user", content }] }),
     });
     if (!res.ok) {
       console.error("DeepSeek gagal:", res.status, (await res.text()).slice(0, 300));
@@ -31,7 +31,7 @@ async function ask(content: unknown, max: number): Promise<Ask> {
 
 /** Tahap 1: OCR tulisan tangan -> transkrip apa adanya (tanpa menilai, tanpa memperbaiki). */
 export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
-  const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000);
+  const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL);
   if (!r.ok) return r;
   const ocr = parseOcr(r.text);
   if (!ocr) console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));

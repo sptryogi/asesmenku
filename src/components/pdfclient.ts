@@ -33,7 +33,13 @@ export async function pdfFullText(file: File, onPage?: (i: number, n: number) =>
   return { text: pages.map((l) => l.join("\n")).join("\n\n"), pages: pages.length };
 }
 
-const toJpeg = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", q));
+const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", q));
+/** JPEG kualitas tinggi; bila melebihi ~3,8 MB (batas unggah 4 MB) turunkan kualitas bertahap, resolusi tetap sama. */
+async function toJpeg(c: HTMLCanvasElement, q: number): Promise<Blob | null> {
+  let b = await toBlob(c, q);
+  for (const lower of [0.75, 0.65]) if (b && b.size > 3.8 * 1024 * 1024) b = await toBlob(c, lower);
+  return b;
+}
 
 /** PDF scan: tiap halaman dirender jadi JPEG saat dibutuhkan (hemat memori). */
 export async function openScanPdf(file: File) {
@@ -43,7 +49,7 @@ export async function openScanPdf(file: File) {
     async page(i: number): Promise<Blob> {
       const pg = await doc.getPage(i);
       const v1 = pg.getViewport({ scale: 1 });
-      const vp = pg.getViewport({ scale: Math.min(3, 2200 / Math.max(v1.width, v1.height)) });
+      const vp = pg.getViewport({ scale: Math.min(4, 3200 / Math.max(v1.width, v1.height)) });
       const c = document.createElement("canvas");
       c.width = Math.round(vp.width);
       c.height = Math.round(vp.height);
@@ -56,11 +62,11 @@ export async function openScanPdf(file: File) {
   };
 }
 
-/** Perkecil foto/scan gambar (maks 2200 px, JPEG) agar muat batas unggah 4 MB dan hemat database. */
+/** Perkecil foto/scan gambar (maks 3200 px, JPEG) agar muat batas unggah 4 MB dan hemat database. */
 export async function shrinkImage(file: File): Promise<Blob> {
   try {
     const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, 3200 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas");
     c.width = Math.round(bmp.width * k);
     c.height = Math.round(bmp.height * k);
