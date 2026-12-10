@@ -1,4 +1,5 @@
-import { assessPrompt, norm, ocrPrompt, ocrTextPrompt, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
+import { answerBands, cropAnswers, parseBoxes } from "./crops";
+import { assessPrompt, norm, ocrCropPrompt, ocrPrompt, parseAssessment, parseCrops, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 const ENDPOINT = `${(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "")}/chat/completions`;
@@ -53,24 +54,45 @@ async function ocrApi(image: Buffer, mediaType: string): Promise<{ ok: true; tex
 }
 
 /**
- * Baca scan. Mode "api" (opsional, DEEPSEEK_OCR_MODE=api): OCR khusus DeepSeek -> teks mentah + posisi -> disusun ke JSON tanpa mengubah kata.
- * Bila OCR khusus gagal / hasilnya tak bisa disusun, otomatis memakai model chat bergambar. Tanpa env itu (bawaan) memakai model chat bergambar seperti semula.
+ * Baca scan. (1) Seluruh lembar dibaca model bergambar untuk identitas, soal cetak, dan jawaban cadangan.
+ * (2) OCR khusus DeepSeek hanya dipakai untuk mencari POSISI soal cetak; dari situ tiap baris jawaban dipotong (tanpa teks soal) dan
+ *     dibaca terpisah huruf demi huruf lalu kata, supaya model tidak menebak dari bunyi soal. Bila langkah (2) gagal, hasil (1) dipakai apa adanya.
+ * DEEPSEEK_OCR_MODE=chat mematikan langkah (2).
  */
 export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
-  if (process.env.DEEPSEEK_OCR_MODE === "api") {
-    const o = await ocrApi(image, mediaType);
-    if (o.ok) {
-      const r = await ask(ocrTextPrompt(o.text), 4000);
-      const ocr = r.ok ? parseOcr(r.text) : null;
-      if (ocr) return { ok: true, ocr };
-      console.error("OCR API: penyusunan gagal, pakai model gambar.", r.ok ? r.text.slice(0, 200) : r.error);
-    } else console.error(o.error);
-  }
-  const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL);
-  if (!r.ok) return r;
-  const ocr = parseOcr(r.text);
-  if (!ocr) console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));
-  return ocr ? { ok: true, ocr } : { ok: false, error: `Hasil baca scan tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"` };
+  const full = (async () => {
+    const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL);
+    if (!r.ok) return { err: r.error as string, ocr: null as Ocr | null };
+    const ocr = parseOcr(r.text);
+    if (!ocr) console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));
+    return { err: `Hasil baca scan tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"`, ocr };
+  })();
+  const crops = process.env.DEEPSEEK_OCR_MODE === "chat" ? Promise.resolve(null) : readByCrops(image, mediaType).catch((e) => { console.error("Potong jawaban gagal:", e); return null; });
+  const [f, c] = await Promise.all([full, crops]);
+  if (!f.ocr) return { ok: false, error: f.err };
+  if (c) {
+    const diff: number[] = [];
+    f.ocr.jawaban = f.ocr.jawaban.map((a, i) => { if (norm(a) !== norm(c[i])) diff.push(i + 1); return c[i]; });
+    console.log("OCR potongan dipakai; berbeda dari bacaan penuh pada soal:", diff.join(",") || "-");
+  } else console.error("OCR potongan tidak tersedia; memakai bacaan seluruh lembar.");
+  return { ok: true, ocr: f.ocr };
+}
+
+async function readByCrops(image: Buffer, mediaType: string): Promise<string[] | null> {
+  const o = await ocrApi(image, mediaType);
+  if (!o.ok) { console.error(o.error); return null; }
+  const bands = answerBands(parseBoxes(o.text));
+  if (!bands) { console.error("OCR potongan: posisi 10 soal tidak ditemukan."); return null; }
+  const pics = await cropAnswers(image, bands);
+  if (!pics) return null;
+  const content: unknown[] = [];
+  pics.forEach((p, i) => { content.push({ type: "text", text: `Gambar ${i + 1}:` }, { type: "image_url", image_url: { url: `data:image/jpeg;base64,${p.toString("base64")}`, detail: "high" } }); });
+  content.push({ type: "text", text: ocrCropPrompt() });
+  const r = await ask(content, 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL);
+  if (!r.ok) { console.error(r.error); return null; }
+  const out = parseCrops(r.text);
+  if (!out) console.error("OCR potongan: balasan tidak dapat dipahami:", r.text.slice(0, 200));
+  return out;
 }
 
 /**

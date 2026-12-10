@@ -58,7 +58,8 @@ Vercel → **Settings → Environment Variables**:
 | `SUPERADMIN_PIN` | PIN superadmin (bawaan 53281) | disarankan |
 | `SESSION_SECRET` | rahasia penanda sesi | disarankan |
 | `DEEPSEEK_MODEL` | default `deepseek-flash` | tidak |
-| `DEEPSEEK_OCR_MODEL` | model khusus OCR tulisan tangan (opsional) | tidak |
+| `DEEPSEEK_OCR_MODEL` | model bergambar khusus OCR (opsional) | tidak |
+| `DEEPSEEK_OCR_MODE` | `chat` = matikan pembacaan per potongan jawaban | tidak |
 
 ### 5. Deploy / Redeploy
 **Deployments → ⋯ → Redeploy** (env baru hanya berlaku setelah deploy ulang). Buka alamat `https://<nama>.vercel.app`.

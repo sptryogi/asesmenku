@@ -58,10 +58,32 @@ Balas HANYA JSON tanpa teks lain, tepat 10 elemen pada "jawaban" dan 10 pada "pe
 {"nis":"","nama":"","level":"","judul":"","pertanyaan":["","","","","","","","","",""],"jawaban":["","","","","","","","","",""],"perlu_cek":false,"alasan":""}`;
 }
 
-/** Prompt penyusun: sama dengan ocrPrompt, tetapi masukannya teks hasil OCR mentah (bukan gambar). Aturan salin-persis tetap berlaku. */
-export function ocrTextPrompt(raw: string): string {
-  const head = `Di bawah ini HASIL OCR MENTAH satu lembar "ASESMEN MEMBACA" yang dijawab murid dengan tulisan tangan (10 soal bernomor). Penanda <｜ref｜>teks<｜/ref｜><｜box｜>[[x1,y1,x2,y2]]<｜/box｜> berisi teks dan posisinya (skala 0-1000; y makin besar = makin ke bawah). Tulisan tangan murid untuk soal n berada di bawah soal n dan di atas soal n+1; pakai posisi untuk menentukan jawaban milik soal nomor berapa. JANGAN mengubah kata apa pun dari teks OCR itu: salin persis apa adanya.\n`;
-  return ocrPrompt().replace(/^Ini foto\/scan[^\n]*\n/, head) + `\n\nHASIL OCR MENTAH:\n<<<\n${raw.slice(0, 20000)}\n>>>`;
+/** Prompt untuk 10 potongan gambar (tiap potongan = satu baris jawaban, tanpa teks soal). Ejaan huruf dulu, baru kata. */
+export function ocrCropPrompt(): string {
+  return `Kamu menerima 10 gambar. Gambar ke-n adalah baris jawaban tulisan tangan murid SD untuk soal nomor n. Teks soal TIDAK ditampilkan dan kamu tidak perlu tahu soalnya: tugasmu hanya membaca goresan tulisan.
+Untuk tiap gambar, kerjakan berurutan:
+1. "huruf": eja huruf demi huruf apa yang tergambar, dari kiri ke kanan. Pisahkan huruf dengan satu spasi dan pisahkan kata dengan " / ". Huruf yang tidak jelas tulis ?. Eja bentuk yang terlihat, bukan huruf yang "seharusnya"; kata boleh salah eja atau tidak bermakna.
+2. "kata": susun huruf-huruf itu menjadi tulisan biasa persis sesuai ejaanmu. Jangan mengganti dengan kata lain yang lebih masuk akal.
+Aturan: garis kertas bukan huruf. Teks cetak rapi seragam (potongan soal di tepi gambar) BUKAN jawaban, abaikan. Bila hanya garis kosong tanpa tulisan tangan, "huruf" dan "kata" berupa "". Jangan menebak dari konteks cerita atau tema buku.
+Balas HANYA JSON: {"jawaban":[{"no":1,"huruf":"","kata":""},{"no":2,"huruf":"","kata":""}, ... sampai no 10]}`;
+}
+
+/** Gabungkan hasil potongan: pakai ejaan huruf bila lengkap (tanpa ?) dan berbeda dari "kata"; kata yang memuat ? menjadi [tidak terbaca]. */
+export function parseCrops(text: string): string[] | null {
+  const j = json(text);
+  const arr = j?.jawaban;
+  if (!Array.isArray(arr)) return null;
+  const by = new Map<number, Record<string, unknown>>();
+  arr.forEach((v, i) => { if (v && typeof v === "object") by.set(Number.isFinite(Number((v as Record<string, unknown>).no)) ? Number((v as Record<string, unknown>).no) : i + 1, v as Record<string, unknown>); });
+  if (by.size < 10) return null;
+  return Array.from({ length: 10 }, (_, i) => {
+    const o = by.get(i + 1) ?? {};
+    const huruf = String(o.huruf ?? "").trim(), kata = String(o.kata ?? "").trim();
+    const spelled = huruf.split(/\s*\/\s*/).map((w) => (w.includes("?") ? UNREADABLE : w.replace(/\s+/g, ""))).filter(Boolean).join(" ");
+    const clean = !huruf.includes("?");
+    const pick = clean && spelled && norm(spelled) !== norm(kata) ? spelled : kata || spelled;
+    return stripFooter(pick.replace(/\s+([.,!?;:])/g, "$1")).text.slice(0, 1500);
+  });
 }
 
 /**
