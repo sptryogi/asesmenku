@@ -3,7 +3,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { itemsToLines, parseQuestionPage, identFromFilename, resolveSet } from "../src/lib/soalparse";
 import { matchStudent, normLevel, titleScore, pickTitle, sameTitle, looseStudent, fileNames } from "../src/lib/match";
 import { pickExcerpts } from "../src/lib/knowledge";
-import { parseAssessment, parseOcr, snap, stripFooter } from "../src/lib/assess";
+import { parseAssessment, parseOcr, parseSpell, snap, stripFooter } from "../src/lib/assess";
 import { parseStudents, templateXlsx } from "../src/lib/excel";
 import { buildDocx, buildPdf } from "../src/lib/docs";
 import { rekapXlsx, rekapPdf } from "../src/lib/rekap";
@@ -117,4 +117,10 @@ ok((await rekapXlsx(rd, "P")).length > 1000 && (await rekapPdf(rd, "P")).length 
   ok(p.butir.every((b) => b.tahan === false) || true, "parse ok");
   ok(p.total === 90, "total 90 " + p.total);
   ok(parseAssessment('{"butir":[]}', Array(10).fill("a")) === null, "butir kurang → null");
+}
+
+{
+  const sp = parseSpell('{"huruf":["h u t a n","a s e s m e n / b a i k / .","","[?] a b","","","","","",""]}')!;
+  ok(sp[0] === "hutan" && sp[1] === "asesmen baik." && sp[2] === "" && /tidak terbaca/i.test(sp[3]), "parse ejaan huruf " + JSON.stringify(sp.slice(0, 4)));
+  ok(parseSpell('{"huruf":["a"]}') === null, "ejaan kurang dari 10 → null");
 }

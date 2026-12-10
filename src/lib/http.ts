@@ -41,3 +41,11 @@ export const mediaType = (b: Buffer): string | null => {
   if (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
   return null;
 };
+
+/** Alamat publik aplikasi (di Vercel lewat header forwarded). */
+export function origin(req: Request): string {
+  const u = new URL(req.url);
+  const host = req.headers.get("x-forwarded-host") ?? u.host;
+  const proto = req.headers.get("x-forwarded-proto") ?? u.protocol.replace(":", "");
+  return `${proto}://${host}`;
+}

@@ -34,7 +34,15 @@ export default function AsesmenTab() {
   const [pick, setPick] = useState<{ level: string; path: string; url: string; files: DFile[]; sel: Set<string> } | null>(null);
   const [pickBusy, setPickBusy] = useState<string | null>(null);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  useEffect(() => { api<{ on: boolean }>("/api/drive/list").then((r) => setDrv(r.ok ? !!r.data.on : false)); }, []);
+  const [drvInfo, setDrvInfo] = useState<{ configured?: boolean; needsAuth?: boolean; error?: string }>({});
+  useEffect(() => { api<{ on: boolean; configured?: boolean; needsAuth?: boolean; error?: string }>("/api/drive/list").then((r) => { setDrv(r.ok ? !!r.data.on : false); if (r.ok) setDrvInfo(r.data); }); }, []);
+  useEffect(() => {
+    // hasil otorisasi Google Drive (dari /api/drive/callback)
+    const q = new URLSearchParams(location.search); const d = q.get("drive");
+    if (!d) return;
+    setMsgScan(d === "ok" ? { kind: "ok", text: "Google Drive berhasil dihubungkan. Izin baru sudah tersimpan." } : { kind: "warn", text: `Otorisasi Google Drive ${d === "batal" ? "dibatalkan" : "gagal"}${q.get("msg") ? `: ${q.get("msg")}` : "."}` });
+    history.replaceState(null, "", location.pathname + location.hash);
+  }, []);
   async function openPick(level: string) {
     if (!program) return;
     setPickBusy(level); setMsgScan(null);
@@ -267,8 +275,16 @@ export default function AsesmenTab() {
         >
           <input ref={scanFile} type="file" accept="application/pdf,.pdf,image/*" multiple hidden onChange={(e) => e.target.files && uploadScans([...e.target.files])} />
           <button className="btn primary" disabled={!!up} onClick={() => scanFile.current?.click()}>{up ? `Mengunggah ${up.done}/${up.total}…` : "Pilih file scan"}</button>
-          <div className="small muted" style={{ marginTop: 6 }}>atau seret file ke sini {drv === false && "(Google Drive belum dihubungkan — lihat README)"}</div>
+          <div className="small muted" style={{ marginTop: 6 }}>atau seret file ke sini {drv === false && !drvInfo.needsAuth && "(Google Drive belum dikonfigurasi — lihat README)"}</div>
         </div>
+        )}
+        {!ro && drvInfo.configured && (
+          <div className={`notice ${drvInfo.needsAuth ? "warn" : ""}`} style={{ marginTop: 10 }}>
+            <div className="row between">
+              <span className="small">{drvInfo.needsAuth ? <><b>Google Drive belum terhubung / izinnya kedaluwarsa.</b> Upload sementara lewat komputer. {drvInfo.error ? <span className="muted">({drvInfo.error.slice(0, 140)})</span> : null}</> : "Google Drive terhubung."}</span>
+              <a className={`btn sm ${drvInfo.needsAuth ? "primary" : ""}`} href="/api/drive/auth">{drvInfo.needsAuth ? "Hubungkan Google Drive" : "Otorisasi ulang"}</a>
+            </div>
+          </div>
         )}
         {up && <div className="bar" style={{ marginTop: 10 }}><i style={{ width: `${Math.round((up.done / Math.max(1, up.total)) * 100)}%` }} /></div>}
         {pick && (

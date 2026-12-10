@@ -131,3 +131,8 @@ Catatan privasi: tautan "anyone with the link - editor" berarti siapa pun yang m
 
 ## Alur penilaian
 Unggah/pilih file dari Drive → **Proses** (hanya OCR; Hasil Penilaian baru berisi transkrip + jawaban editable) → admin mengoreksi → **Simpan koreksi** (label "dikoreksi oleh {admin}") → **Nilai** (muncul penilaian, evaluasi, PDF lengkap).
+
+## Otorisasi Google Drive dari dalam aplikasi
+Refresh token tidak perlu lagi ditempel di Vercel. Di tab **Asesmen**, admin klik **Hubungkan Google Drive** (atau **Otorisasi ulang** bila token kedaluwarsa), pilih akun pemilik Drive, setujui; token baru tersimpan di database dan langsung dipakai. `GOOGLE_REFRESH_TOKEN` di env tinggal cadangan (token di database diutamakan).
+Syarat satu kali di Google Cloud → Credentials → OAuth client → **Authorized redirect URIs**, tambahkan `https://<alamat-aplikasi>/api/drive/callback`. Env yang tetap wajib: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GDRIVE_SEKOLAH_ID`.
+Selama Drive belum terhubung / token mati, tombol upload otomatis kembali ke pemilih file di komputer. Agar token tidak mati tiap 7 hari, ubah status OAuth consent screen dari *Testing* ke **In production**.

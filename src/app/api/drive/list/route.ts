@@ -1,12 +1,14 @@
 import { fail, guard, num, programOr404 } from "@/lib/http";
-import { DRIVE_BASE, driveOn, listAdmin, listScans, scanFolderPath } from "@/lib/gdrive";
+import { DRIVE_BASE, driveOn, driveStatus, listAdmin, listScans, scanFolderPath } from "@/lib/gdrive";
 
 export const dynamic = "force-dynamic";
 
 /** ?program=&week=&level=  → file scan di Drive: {Program}/Minggu N/{Level}. Tanpa parameter: hanya status koneksi. */
 export const GET = guard(async (req: Request) => {
   const sp = new URL(req.url).searchParams;
-  if (!driveOn()) return Response.json({ ok: true, on: false });
+  if (!driveOn()) return Response.json({ ok: true, on: false, configured: false });
+  const st = await driveStatus();
+  if (!st.ok) return Response.json({ ok: true, on: false, configured: true, needsAuth: true, error: st.error });
   if (!sp.get("program")) return Response.json({ ok: true, on: true });
   const p = await programOr404(sp.get("program"));
   if (sp.get("kind") === "admin") {

@@ -104,6 +104,7 @@ export const SCHEMA: string[] = [
   `ALTER TABLE ak_sheets ADD COLUMN IF NOT EXISTS corrected_by text`,
   `ALTER TABLE ak_sheets ADD COLUMN IF NOT EXISTS corrected_at timestamptz`,
   // v3: pengguna (admin terdaftar & pelihat). Admin Inti dan Superadmin tidak disimpan di sini (PIN dari env).
+  `CREATE TABLE IF NOT EXISTS ak_settings (key text PRIMARY KEY, val text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by text)`,
   `CREATE TABLE IF NOT EXISTS ak_login_fail (ip text PRIMARY KEY, n int NOT NULL DEFAULT 0, until timestamptz, first_at timestamptz NOT NULL DEFAULT now())`,
   `CREATE TABLE IF NOT EXISTS ak_users (
     id serial PRIMARY KEY,
@@ -125,7 +126,7 @@ let ready: Promise<void> | null = null;
 export function ensureDb(): Promise<void> {
   if (!ready) {
     ready = (async () => {
-      const r = await sql().query(`SELECT to_regclass('public.ak_users') AS t`);
+      const r = await sql().query(`SELECT to_regclass('public.ak_settings') AS t`);
       if (r[0]?.t) return;
       for (const s of SCHEMA) await sql().query(s);
     })().catch((e) => {

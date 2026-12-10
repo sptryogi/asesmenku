@@ -1,4 +1,4 @@
-import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
+import { assessPrompt, norm, ocrPrompt, ocrSpellPrompt, parseSpell, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 const ENDPOINT = `${(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "")}/chat/completions`;
@@ -31,11 +31,30 @@ async function ask(content: unknown, max: number): Promise<Ask> {
 
 /** Tahap 1: OCR tulisan tangan -> transkrip apa adanya (tanpa menilai, tanpa memperbaiki). */
 export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
-  const r = await ask([{ type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000);
+  const img = { type: "image_url", image_url: { url: `data:${mediaType};base64,${image.toString("base64")}`, detail: "high" } };
+  // Dua pembacaan terpisah: (A) lembar lengkap, (B) jawaban saja dieja huruf per huruf. B dipakai sebagai jawaban karena tidak mudah "membetulkan" kata;
+  // bila A dan B berbeda pada suatu soal, soal itu ditandai agar admin memeriksanya.
+  const [r, sp] = await Promise.all([ask([img, { type: "text", text: ocrPrompt() }], 4000), ask([img, { type: "text", text: ocrSpellPrompt() }], 3000)]);
   if (!r.ok) return r;
   const ocr = parseOcr(r.text);
-  if (!ocr) console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));
-  return ocr ? { ok: true, ocr } : { ok: false, error: `Hasil baca scan tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"` };
+  if (!ocr) {
+    console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));
+    return { ok: false, error: `Hasil baca scan tidak dapat dipahami. Balasan model: "${r.text.replace(/\s+/g, " ").slice(0, 90) || "(kosong)"}"` };
+  }
+  const spelled = sp.ok ? parseSpell(sp.text) : null;
+  if (spelled) {
+    const diff: number[] = [];
+    ocr.jawaban = ocr.jawaban.map((a, i) => {
+      const b = spelled[i];
+      if (norm(a) !== norm(b)) diff.push(i + 1);
+      return b || a;
+    });
+    if (diff.length) {
+      ocr.perluCek = true;
+      ocr.alasan = `${ocr.alasan ? ocr.alasan + " " : ""}Dua kali pembacaan berbeda pada soal ${diff.join(", ")}; periksa jawaban itu pada lembar asli.`.slice(0, 300);
+    }
+  }
+  return { ok: true, ocr };
 }
 
 /**
