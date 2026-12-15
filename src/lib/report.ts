@@ -156,7 +156,7 @@ export async function buildReport(a: { programId: number; programName: string; f
     d.text(`${koreksi} dari ${ss.length} lembar sudah dikoreksi admin. ${ident} lembar memerlukan konfirmasi nama/identitas.`, { size: 9.5 });
     d.text(`Tanggal cetak laporan: ${today}. Nama tulisan tangan, nama cetak, dan catatan yang berbeda tetap dicatat; tidak dilakukan penggabungan murid secara otomatis.`, { size: 9.5, gap: 8 });
     d.h2("Cara membaca");
-    d.text("TB = Tata bahasa, soal 4-7. S = Substansi, soal 1-3. BK = Berpikir kritis, soal 8-10 yang memerlukan penalaran. Nilai 0-100. I = identitas perlu konfirmasi.", { size: 9.5, gap: 8 });
+    d.text("TB = Tata bahasa, soal 4-7. S = Substansi, soal 1-3. BM = Berpikir mandiri, soal 8-10 yang memerlukan penalaran. Nilai 0-100. I = identitas perlu konfirmasi.", { size: 9.5, gap: 8 });
     d.stats([["Murid dinilai", String(ss.length)], ["Rata-rata nilai", show(avgAll)], ["Tertinggi", `${hi.score}`], ["Terendah", `${lo.score}`], ["Perlu dicek", String(need)]]);
     d.text(`Nilai tertinggi: ${hi.name} (${hi.score}). Nilai terendah: ${lo.name} (${lo.score}).`, { size: 9.5, color: grey, gap: 8 });
     d.h2("Rata-rata per level");
@@ -167,7 +167,7 @@ export async function buildReport(a: { programId: number; programName: string; f
     d.bars([{ label: "Nilai 75-100", v: r1((ss.filter((s) => (s.score as number) >= 75).length / ss.length) * 100) }, { label: "Nilai 50-74", v: r1((ss.filter((s) => (s.score as number) >= 50 && (s.score as number) < 75).length / ss.length) * 100) }, { label: "Nilai di bawah 50", v: r1((ss.filter((s) => (s.score as number) < 50).length / ss.length) * 100) }]);
     d.text("Sebaran dalam persen murid.", { size: 8.5, color: grey });
     d.h2("Daftar laporan");
-    d.table(["NIS", "Nama", "Level", "TB", "S", "BK", "Tinjau"], [62, 200, 52, 50, 50, 50, 34], ss.map((s) => [s.nis, s.name, s.level, show(aspV(s, "tata_bahasa")), show(aspV(s, "substansi")), show(aspV(s, "berpikir_kritis")), idOf(s) ? "I" : "-"]));
+    d.table(["NIS", "Nama", "Level", "TB", "S", "BM", "Tinjau"], [62, 200, 52, 50, 50, 50, 34], ss.map((s) => [s.nis, s.name, s.level, show(aspV(s, "tata_bahasa")), show(aspV(s, "substansi")), show(aspV(s, "berpikir_kritis")), idOf(s) ? "I" : "-"]));
     // catatan pemeriksaan (hanya lembar yang perlu perhatian)
     const notes = ss.map((s) => {
       const parts: string[] = [];

@@ -1,4 +1,4 @@
-import { FILE_NAMES, buildDocx, buildPdf, safe, toDocInput, toReadInput } from "@/lib/docs";
+import { FILE_NAMES, buildDocx, buildEvaluasiPdf, buildPdf, safe, toDocInput, toReadInput } from "@/lib/docs";
 import { fail, guard, num, programOr404 } from "@/lib/http";
 import { scanOf, sheetById, sheetsOfWeek, type SheetFull } from "@/lib/store";
 import { fileResponse, zipResponse, type ZipEntry } from "@/lib/zip";
@@ -36,6 +36,7 @@ async function* entriesOf(s: SheetFull, root: { asli?: string; hasil?: string; p
 /**
  * Satu berkas:  ?program=&sheet=&file=1|2|3|4|pdf|scan|full
  * ZIP 1 minggu: ?program=&week=&kind=asli|hasil|pdf|semua[&level=Pemula|Madya|Mahir]
+ * PDF semua evaluasi: ?program=&week=&kind=evaluasi[&level=]
  */
 export const GET = guard(async (req: Request) => {
   const sp = new URL(req.url).searchParams;
@@ -76,6 +77,11 @@ export const GET = guard(async (req: Request) => {
   const level = sp.get("level");
   const list = (await sheetsOfWeek(p.id, week)).filter((s) => !level || s.level === level);
   if (!list.length) return fail("Belum ada lembar yang dinilai untuk unduhan ini.", 404);
+  if (kind === "evaluasi") {
+    const inputs = list.map(toDocInput).filter((x): x is NonNullable<typeof x> => !!x);
+    if (!inputs.length) return fail("Belum ada lembar yang sudah dinilai untuk dibuatkan evaluasi.", 404);
+    return fileResponse(await buildEvaluasiPdf(inputs), `Evaluasi_Minggu${week}${level ? `_${level}` : ""}.pdf`, "application/pdf");
+  }
   const root = {
     asli: kind === "asli" || kind === "semua" ? "Folder_Asli" : undefined,
     hasil: kind === "hasil" || kind === "semua" ? "Hasil_Penilaian" : undefined,

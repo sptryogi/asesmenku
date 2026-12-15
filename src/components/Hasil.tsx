@@ -104,6 +104,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
           <a className="btn sm" href={dl("asli")}>Folder Asli</a>
           <a className="btn sm" href={dl("hasil")}>Hasil Penilaian</a>
           <a className="btn sm" href={dl("pdf")}>PDF per murid</a>
+          <a className="btn sm" href={dl("evaluasi")}>Semua evaluasi (PDF)</a>
           {!ro && toGrade.length > 0 && <button className="btn sm primary" style={{ marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm(`Nilai ${toGrade.length} lembar yang sudah dikoreksi?`) && regradeAll(toGrade)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : `Nilai semua yang sudah dikoreksi (${toGrade.length})`}</button>}
           {!ro && items.some((i) => i.graded) && <button className="btn sm" style={toGrade.length ? undefined : { marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm("Nilai ulang semua lembar yang sudah dinilai (jawaban yang tidak berubah tetap memakai skor lamanya)?") && regradeAll(items.filter((i) => i.graded))}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang semua"}</button>}
         </div>
@@ -275,7 +276,16 @@ function Viewer(p: {
         );
       case "eval":
         if (!d!.grade) return <Empty>Evaluasi muncul setelah lembar dinilai.</Empty>;
-        return <>{d!.evaluasi.map((e) => <div key={e.label} className="qa"><div className="q">{e.label}</div><div className="a">{e.text}</div></div>)}</>;
+        {
+          const bt = d!.grade.butir, sm = (a: number, z: number) => bt.filter((x) => x.no >= a && x.no <= z).reduce((t, x) => t + x.skor, 0);
+          const bx: [string, number, number][] = [["Substansi", sm(1, 3), 30], ["Tata bahasa", sm(4, 7), 40], ["Berpikir mandiri", sm(8, 10), 30], ["Nilai akhir", d!.grade.total, 100]];
+          return (
+            <>
+              <div className="stats" style={{ marginBottom: 10 }}>{bx.map(([k, v, m]) => <div key={k} className="stat"><div className="v">{v}<span className="small muted">/{m}</span></div><div className="k">{k}</div></div>)}</div>
+              {d!.evaluasi.map((e) => <div key={e.label} className="qa"><div className="q">{e.label}</div><div className="a">{e.text}</div></div>)}
+            </>
+          );
+        }
     }
   }
 

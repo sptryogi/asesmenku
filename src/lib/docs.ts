@@ -1,11 +1,12 @@
 // Berkas hasil asesmen per murid: 4 docx (transkrip OCR, jawaban editable, penilaian pulpen merah, evaluasi) + 1 PDF ringkas.
-import { AlignmentType, BorderStyle, Document, Packer, Paragraph, TextRun } from "docx";
+import { AlignmentType, BorderStyle, Document, ImageRun, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { ASPEK_LABEL, ASPEK_NOMOR, ASPEK_ORDER, aspekScore, aspekText, catatan, type GradeStored, type Key } from "./assess";
+import { ASPEK_LABEL, ASPEK_MAX, ASPEK_ORDER, aspekRaw, catatan, ringkasanFallback, type AspekKey, type GradeStored, type Key } from "./assess";
+import { LOGO_PNG_B64 } from "./logo";
 import type { SheetFull } from "./store";
 
 export type DocInput = {
-  name: string; nis: string; kelas: string; level: string; title: string; week: number; date: string;
+  name: string; nis: string; kelas: string; level: string; title: string; week: number; date: string; school: string; period: string;
   keys: Key[]; ocrAnswers: string[]; answers: string[]; grade: GradeStored; sumber: "buku" | "ai"; correctedBy?: string | null;
 };
 
@@ -63,16 +64,53 @@ export const docPenilaian = (i: DocInput) =>
     ...qa(i, i.answers, true),
   ]);
 
+export const ringkasanOf = (i: DocInput): string => i.grade.ringkasan?.trim() || ringkasanFallback(i.name, i.grade);
+
 export function evaluasiLines(i: DocInput): { label: string; text: string }[] {
   const tahan = [...new Set(i.grade.butir.filter((b) => b.tahan).map((b) => b.no))];
   return [
-    ...ASPEK_ORDER.map((k) => ({ label: ASPEK_LABEL[k], text: aspekText(i.grade.aspek[k]) })),
+    { label: "Ringkasan hasil", text: ringkasanOf(i) },
     { label: "Catatan pembacaan dan acuan", text: catatan({ registered: i.name, nama: i.grade.namaRead ?? "", tahan, sumber: i.sumber }).join(" ") },
   ];
 }
 
-export const docEvaluasi = (i: DocInput) =>
-  pack([...head(i, "Lembar Evaluasi"), p(`Nilai total: ${i.grade.total}/100`, { bold: true, color: RED, size: 26, after: 200 }), ...evaluasiLines(i).flatMap((e) => [p(e.label, { bold: true, size: 24, after: 40 }), p(e.text, { after: 200 })])]);
+// ---------- Lembar evaluasi (template Hasil Asesmen) ----------
+const NAVY = "173F5A";
+const BOXES: { k: AspekKey | "total"; label: string; max: number; fill: string }[] = [
+  { k: "substansi", label: "SUBSTANSI", max: ASPEK_MAX.substansi, fill: "E8F0FA" },
+  { k: "tata_bahasa", label: "TATA BAHASA", max: ASPEK_MAX.tata_bahasa, fill: "E6F4EC" },
+  { k: "berpikir_kritis", label: "BERPIKIR MANDIRI", max: ASPEK_MAX.berpikir_kritis, fill: "FFF4D9" },
+  { k: "total", label: "NILAI AKHIR", max: 100, fill: "ECE8F8" },
+];
+const nilaiOf = (i: DocInput, k: AspekKey | "total") => (k === "total" ? i.grade.total : aspekRaw(i.grade.butir, k));
+const logoBuf = () => Buffer.from(LOGO_PNG_B64, "base64");
+const bd = { style: BorderStyle.SINGLE, size: 4, color: "D5DEE8" };
+const cell = (children: Paragraph[], o: { w: number; fill?: string }) =>
+  new TableCell({ width: { size: o.w, type: WidthType.PERCENTAGE }, shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: o.fill } : undefined, margins: { top: 90, bottom: 90, left: 140, right: 140 }, borders: { top: bd, bottom: bd, left: bd, right: bd }, children });
+
+export function docEvaluasi(i: DocInput): Promise<Buffer> {
+  const info: [string, string, string, string][] = [["Nama Murid", i.name, "Level", i.level], ["Sekolah", i.school || "-", "Kelas", i.kelas || "-"], ["NIS", i.nis, "Periode", i.period]];
+  const infoRows = info.map((r) => new TableRow({ children: [cell([p(r[0], { color: "6B7A89", size: 20, after: 0 })], { w: 18, fill: "F7F9FB" }), cell([p(r[1], { bold: true, size: 21, after: 0 })], { w: 32, fill: "F7F9FB" }), cell([p(r[2], { color: "6B7A89", size: 20, after: 0 })], { w: 18, fill: "F7F9FB" }), cell([p(r[3], { bold: true, size: 21, after: 0 })], { w: 32, fill: "F7F9FB" })] }));
+  const boxes = new TableRow({ children: BOXES.map((b) => cell([p(b.label, { bold: true, color: "5B6B7B", size: 18, align: AlignmentType.CENTER, after: 80 }), p(String(nilaiOf(i, b.k)), { bold: true, color: NAVY, size: 56, align: AlignmentType.CENTER, after: 0 }), p(`dari ${b.max}`, { color: "6B7A89", size: 16, align: AlignmentType.CENTER, after: 0 })], { w: 25, fill: b.fill })) });
+  const h2 = (t: string) => p(t, { bold: true, color: NAVY, size: 28, after: 100 });
+  return Packer.toBuffer(new Document({
+    sections: [{
+      properties: { page: { margin: { top: 900, bottom: 900, left: 1100, right: 1100 } } },
+      children: [
+        new Paragraph({ spacing: { after: 160 }, children: [new ImageRun({ type: "png", data: logoBuf(), transformation: { width: 48, height: 63 }, altText: { title: "Logo", description: "Logo Dian Rakyat", name: "logo" } })] }),
+        p("Hasil Asesmen", { bold: true, color: NAVY, size: 56, after: 20 }),
+        p("Hasil asesmen membaca tertulis murid", { color: "6B7A89", size: 20, after: 240 }),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: infoRows }),
+        p("", { after: 200 }),
+        h2("Nilai"),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [boxes] }),
+        p("", { after: 200 }),
+        h2("Ringkasan hasil"),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [new TableRow({ children: [cell([p(ringkasanOf(i), { size: 22, after: 0 })], { w: 100, fill: "E8F5EC" })] })] }),
+      ],
+    }],
+  }));
+}
 
 export const safe = (s: string, n = 60) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._ -]+/g, "").trim().replace(/\s+/g, "_").slice(0, n) || "x";
 
@@ -87,6 +125,71 @@ export async function buildDocx(i: DocInput, which: 1 | 2 | 3 | 4): Promise<Uint
 export const ascii = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E]/g, "?");
 
 export type ScanImg = { bytes: Uint8Array; type: string };
+
+const hex = (h: string) => rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4), 16) / 255);
+
+/** Satu halaman Lembar Evaluasi (template Hasil Asesmen). pageNo = [halaman, total] untuk PDF gabungan, null untuk PDF per murid. */
+async function drawEvaluasi(pdf: PDFDocument, page: PDFPage, i: DocInput, pageNo: [number, number] | null): Promise<void> {
+  const font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const logo = await pdf.embedPng(Buffer.from(LOGO_PNG_B64, "base64"));
+  const W = 595.28, H = 841.89, M = 50, CW = W - 2 * M;
+  const navy = hex(NAVY), grey = rgb(0.42, 0.48, 0.54), line = hex("D5DEE8");
+  let y = H - M;
+  page.drawImage(logo, { x: M, y: y - 58, width: 44, height: 58 });
+  y -= 58 + 34;
+  page.drawText("Hasil Asesmen", { x: M, y, size: 28, font: bold, color: navy });
+  y -= 16;
+  page.drawText("Hasil asesmen membaca tertulis murid", { x: M, y, size: 9.5, font, color: grey });
+  y -= 22;
+  // tabel identitas 3 baris x 4 kolom
+  const rows: [string, string, string, string][] = [["Nama Murid", i.name, "Level", i.level], ["Sekolah", i.school || "-", "Kelas", i.kelas || "-"], ["NIS", i.nis, "Periode", i.period]];
+  const cw = [CW * 0.18, CW * 0.32, CW * 0.18, CW * 0.32], rh = 30;
+  rows.forEach((r, ri) => {
+    let x = M;
+    r.forEach((t, ci) => {
+      page.drawRectangle({ x, y: y - rh, width: cw[ci], height: rh, color: hex("F7F9FB"), borderColor: line, borderWidth: 0.8 });
+      const f = ci % 2 ? bold : font, size = ci % 2 ? 10.5 : 10;
+      let txt = ascii(t); while (txt.length > 3 && f.widthOfTextAtSize(txt, size) > cw[ci] - 16) txt = txt.slice(0, -2);
+      page.drawText(txt, { x: x + 10, y: y - rh / 2 - 3.5, size, font: f, color: ci % 2 ? rgb(0.1, 0.1, 0.1) : grey });
+      x += cw[ci];
+    });
+    y -= rh;
+  });
+  y -= 26;
+  page.drawText("Nilai", { x: M, y, size: 15, font: bold, color: navy });
+  y -= 14;
+  const bw = (CW - 3 * 8) / 4, bh = 92;
+  BOXES.forEach((b, n) => {
+    const x = M + n * (bw + 8);
+    page.drawRectangle({ x, y: y - bh, width: bw, height: bh, color: hex(b.fill), borderColor: line, borderWidth: 0.8 });
+    const lw = bold.widthOfTextAtSize(b.label, 8.5);
+    page.drawText(b.label, { x: x + (bw - lw) / 2, y: y - 22, size: 8.5, font: bold, color: grey });
+    const v = String(nilaiOf(i, b.k)), vw = bold.widthOfTextAtSize(v, 32);
+    page.drawText(v, { x: x + (bw - vw) / 2, y: y - 60, size: 32, font: bold, color: navy });
+    const mx = `dari ${b.max}`, mw = font.widthOfTextAtSize(mx, 8);
+    page.drawText(mx, { x: x + (bw - mw) / 2, y: y - 79, size: 8, font, color: grey });
+  });
+  y -= bh + 30;
+  page.drawText("Ringkasan hasil", { x: M, y, size: 15, font: bold, color: navy });
+  y -= 12;
+  const words = ascii(ringkasanOf(i)).split(/\s+/).filter(Boolean), lines: string[] = [];
+  let cur = "";
+  for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (font.widthOfTextAtSize(t, 10.5) > CW - 32 && cur) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur);
+  const lh = 15.5, bhh = lines.length * lh + 26;
+  page.drawRectangle({ x: M, y: y - bhh, width: CW, height: bhh, color: hex("E8F5EC"), borderColor: hex("2E8B57"), borderWidth: 0.9 });
+  lines.forEach((ln, n) => page.drawText(ln, { x: M + 16, y: y - 20 - n * lh, size: 10.5, font, color: rgb(0.1, 0.1, 0.1) }));
+  page.drawLine({ start: { x: M, y: 38 }, end: { x: W - M, y: 38 }, thickness: 0.6, color: line });
+  page.drawText("Dian Rakyat - Hasil Asesmen", { x: M, y: 24, size: 8, font, color: grey });
+  if (pageNo) { const t = `Halaman ${pageNo[0]} dari ${pageNo[1]}`; page.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 8), y: 24, size: 8, font, color: grey }); }
+}
+
+/** PDF berisi lembar evaluasi semua murid (satu halaman per murid). */
+export async function buildEvaluasiPdf(list: DocInput[]): Promise<Uint8Array> {
+  const pdf = await PDFDocument.create();
+  for (let n = 0; n < list.length; n++) await drawEvaluasi(pdf, pdf.addPage([595.28, 841.89]), list[n], [n + 1, list.length]);
+  return pdf.save();
+}
 
 /** 5 halaman: hasil penilaian, lembar evaluasi, transkrip OCR asli, transkrip perbaikan, lembar asli (scan). */
 export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint8Array> {
@@ -136,35 +239,7 @@ export async function buildPdf(i: DocInput, scan?: ScanImg | null): Promise<Uint
     text(i.answers[k.no - 1]?.trim() || "(kosong)", { indent: 10, gap: 2 });
     text(`Nilai ${b.skor}/10${b.komentar ? ` - ${b.komentar}` : ""}`, { f: bold, color: red, size: 10, indent: 10, gap: 10 });
   }
-  page = pdf.addPage([W, H]); y = H - M;
-  const navy = rgb(0.09, 0.25, 0.35);
-  const h2 = (t: string) => { need(30); y -= 8; page.drawText(ascii(t), { x: M, y: y - 12, size: 13, font: bold, color: navy }); y -= 22; };
-  page.drawText("Lembar Evaluasi", { x: M, y: y - 20, size: 24, font: bold, color: navy }); y -= 40;
-  ident();
-  y -= 14;
-  // tabel aspek: Aspek | Nomor yang dinilai | Skor / 100
-  const cols = [M + 8, M + 190, M + 400], rowH = 22;
-  page.drawRectangle({ x: M, y: y - 6, width: MAXW, height: rowH, color: navy });
-  ["Aspek", "Nomor yang dinilai", "Skor / 100"].forEach((h, c) => page.drawText(h, { x: cols[c], y: y, size: 10, font: bold, color: rgb(1, 1, 1) }));
-  y -= rowH;
-  (["tata_bahasa", "substansi", "berpikir_kritis"] as const).forEach((k, n) => {
-    if (n % 2) page.drawRectangle({ x: M, y: y - 6, width: MAXW, height: rowH, color: rgb(0.93, 0.96, 0.97) });
-    const sc = aspekScore(i.grade.butir, k);
-    page.drawText(ascii(ASPEK_LABEL[k]), { x: cols[0], y, size: 10, font });
-    page.drawText(ASPEK_NOMOR[k], { x: cols[1], y, size: 10, font });
-    page.drawText(sc === null ? "Ditahan" : String(sc), { x: cols[2], y, size: 10, font: bold, color: sc === null ? grey : ink });
-    y -= rowH;
-  });
-  y -= 8;
-  h2("Dasar penilaian");
-  text("Setiap soal diberi skor 0, 5, atau 10. Skor aspek = jumlah skor soal pada aspek itu / (10 x jumlah soal aspek) x 100. Tiga aspek dilaporkan terpisah; nilai total (0-100) adalah jumlah skor 10 soal.", { size: 9.5, gap: 4 });
-  text("Substansi (soal 1-3): 10 jawaban benar sesuai pertanyaan; 5 benar tetapi ada salah tulis/salah eja; 0 tidak benar atau kosong.", { size: 9.5, gap: 4 });
-  text("Tata bahasa (soal 4-7): 10 jawaban benar, ejaan dan tanda baca benar; 5 benar dengan maksimum 2 salah eja/tanda baca; 0 salah karena kesalahan huruf, tanda baca, atau ejaan 3 kali atau lebih.", { size: 9.5, gap: 4 });
-  text("Berpikir mandiri (soal 8-10): 10 menjawab substansi disertai alasan/penjelasan; 5 menjawab substansi tanpa alasan; 0 tidak menjawab substansi atau kosong.", { size: 9.5, gap: 8 });
-  const ev = evaluasiLines(i);
-  for (const k of ["tata_bahasa", "substansi", "berpikir_kritis"] as const) { h2(ASPEK_LABEL[k]); text(aspekText(i.grade.aspek[k]), { size: 10, gap: 6 }); }
-  h2("Catatan pembacaan dan acuan");
-  text(ev[ev.length - 1].text, { size: 10, gap: 6 });
+  await drawEvaluasi(pdf, pdf.addPage([W, H]), i, null);
   const qaPage = (judul: string, ans: string[]) => {
     page = pdf.addPage([W, H]); y = H - M;
     title(judul);
@@ -203,6 +278,7 @@ export function toDocInput(s: SheetFull): DocInput | null {
   return {
     name: s.name, nis: s.nis, kelas: s.kelas, level: s.level, title: s.title || "-", week: s.week,
     date: d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" }),
+    school: s.program_name, period: new Date(s.created_at.replace(" ", "T") + (/[zZ]|[+-]\d\d(:?\d\d)?$/.test(s.created_at) ? "" : "Z")).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }),
     keys: s.questions.map((question, idx) => ({ no: idx + 1, question })), ocrAnswers: s.ocr.jawaban, answers: s.answers ?? s.ocr.jawaban, grade: s.grade, sumber: s.source, correctedBy: s.corrected_by,
   };
 }

@@ -1,5 +1,5 @@
 import { bg, syncSheet } from "@/lib/gdrive";
-import { assessAnswers } from "@/lib/grader";
+import { assessAnswers, makeRingkasan } from "@/lib/grader";
 import { rebuildAspek, snap, total, type GradeStored } from "@/lib/assess";
 import { evaluasiOf } from "@/lib/docs";
 import { fail, guard, json, num, programOr404 } from "@/lib/http";
@@ -95,6 +95,7 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
     const butir = s.grade.butir.map((x, i) => ({ ...x, skor: snap(b.scores![i]), tahan: false }));
     grade = { ...s.grade, butir, aspek: rebuildAspek(butir, s.grade.aspek), total: total(butir) };
   }
+  if (grade && (b.regrade || grade.total !== s.grade?.total || !grade.ringkasan)) grade = { ...grade, ringkasan: await makeRingkasan(s.name, s.level, grade) };
   if (b.confirm && grade) status = "dikonfirmasi";
   await updateSheet(s.id, { answers, grade, status, book, note, by });
   bg(async () => { const f = await sheetById(p.id, s.id); if (f) await syncSheet(p.name, f); }); // perbarui salinan di Drive

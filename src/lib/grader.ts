@@ -1,5 +1,5 @@
 import { enhanceScan } from "./enhance";
-import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
+import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, parseRingkasan, ringkasanFallback, ringkasanPrompt, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 const ENDPOINT = `${(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "")}/chat/completions`;
@@ -97,4 +97,12 @@ export async function assessAnswers(level: string, title: string, keys: Key[], a
     }
   }
   return { ok: true, a, unverified };
+}
+
+/** Ringkasan hasil untuk lembar evaluasi: AI menulis (4-6 kalimat), bila gagal atau tak sesuai aturan dipakai ringkasan cadangan dari skor. */
+export async function makeRingkasan(nama: string, level: string, g: Assessment): Promise<string> {
+  const r = await ask(ringkasanPrompt(nama, level, g), 1200);
+  const ok = r.ok ? parseRingkasan(r.text) : null;
+  if (!ok) console.error("Ringkasan AI tidak dipakai, pakai cadangan:", r.ok ? r.text.slice(0, 200) : r.error);
+  return ok ?? ringkasanFallback(nama, g);
 }

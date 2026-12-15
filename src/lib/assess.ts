@@ -9,10 +9,10 @@ export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boo
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
 export type Assessment = { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number };
-export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string };
+export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string; ringkasan?: string };
 export type Key = { no: number; question: string };
 
-export const ASPEK_LABEL: Record<AspekKey, string> = { substansi: "Substansi", tata_bahasa: "Tata bahasa", berpikir_kritis: "Berpikir kritis" };
+export const ASPEK_LABEL: Record<AspekKey, string> = { substansi: "Substansi", tata_bahasa: "Tata bahasa", berpikir_kritis: "Berpikir mandiri" };
 export const ASPEK_ORDER: AspekKey[] = ["substansi", "tata_bahasa", "berpikir_kritis"];
 /** Kelompok soal per aspek (ubah di sini bila susunan soal berbeda). */
 export const ASPEK_SOAL: Record<AspekKey, number[]> = { substansi: [1, 2, 3], tata_bahasa: [4, 5, 6, 7], berpikir_kritis: [8, 9, 10] };
@@ -23,6 +23,16 @@ export function aspekScore(butir: { no: number; skor: number; tahan?: boolean }[
   if (!bs.length) return null;
   return Math.round((bs.reduce((a, b) => a + b.skor, 0) / (10 * bs.length)) * 1000) / 10;
 }
+/** Skor mentah per aspek (jumlah skor butir): substansi 0-30, tata bahasa 0-40, berpikir mandiri 0-30. */
+export const ASPEK_MAX: Record<AspekKey, number> = { substansi: 30, tata_bahasa: 40, berpikir_kritis: 30 };
+export const aspekRaw = (butir: { no: number; skor: number }[], k: AspekKey): number => butir.filter((b) => ASPEK_SOAL[k].includes(b.no)).reduce((a, b) => a + b.skor, 0);
+export type Kategori = "baik" | "berkembang" | "perhatian";
+/** Rentang kategori sesuai pedoman ringkasan: baik / berkembang / perlu perhatian. */
+export function kategori(k: AspekKey | "total", v: number): Kategori {
+  const t = k === "substansi" ? [25, 15] : k === "tata_bahasa" ? [30, 15] : k === "berpikir_kritis" ? [20, 15] : [80, 50];
+  return v >= t[0] ? "baik" : v >= t[1] ? "berkembang" : "perhatian";
+}
+export const KAT_LABEL: Record<Kategori, string> = { baik: "Sangat baik", berkembang: "Berkembang", perhatian: "Perlu perhatian" };
 export const UNREADABLE = "[tidak terbaca]";
 
 /** Skor hanya boleh 0, 5, atau 10. */
@@ -293,4 +303,63 @@ export function catatan(m: Meta): string[] {
 export function nameOk(read: string, registered: string): boolean {
   if (!norm(read)) return true;
   return nameScore(read, registered) >= 0.5;
+}
+
+// ---------- Ringkasan hasil (lembar evaluasi) ----------
+const firstName = (n: string) => (n.trim().split(/\s+/)[0] || "Murid");
+const nomor = (xs: number[]) => (xs.length ? ` (terutama nomor ${xs.join(", ")})` : "");
+
+/** Ringkasan cadangan (tanpa AI): satu kalimat per komponen + 1-2 kalimat kesimpulan, sesuai rentang nilai aktual. */
+export function ringkasanFallback(nama: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
+  const n = firstName(nama);
+  const sub = aspekRaw(g.butir, "substansi"), tb = aspekRaw(g.butir, "tata_bahasa"), bm = aspekRaw(g.butir, "berpikir_kritis");
+  const ks = kategori("substansi", sub), kt = kategori("tata_bahasa", tb), kb = kategori("berpikir_kritis", bm), kg = kategori("total", g.total);
+  const lemah = (k: AspekKey) => g.aspek[k].perbaikan;
+  const out: string[] = [];
+  out.push(ks === "baik" ? `${n} sangat baik dalam memahami isi bacaan; jawabannya tepat dan sesuai dengan pertanyaan.` : ks === "berkembang" ? `${n} sudah cukup memahami isi bacaan, tetapi masih ada jawaban yang perlu dibuat lebih tepat${nomor(lemah("substansi"))}; membaca kembali bagian cerita yang ditanyakan akan membantu.` : `${n} masih perlu pendampingan dalam memahami isi bacaan${nomor(lemah("substansi"))}; ajak ${n} membaca ulang cerita perlahan lalu menceritakannya kembali dengan kata-kata sendiri.`);
+  out.push(kt === "baik" ? `Tata bahasa ${n} sangat baik, dengan ejaan dan tanda baca yang sudah tepat.` : kt === "berkembang" ? `Tata bahasa ${n} sedang berkembang; ejaan dan tanda baca masih perlu dirapikan${nomor(lemah("tata_bahasa"))}, misalnya dengan menulis ulang kalimat lalu memeriksanya satu per satu.` : `Tata bahasa ${n} perlu perhatian; latihan menulis kalimat pendek dengan ejaan dan tanda baca yang benar${nomor(lemah("tata_bahasa"))} akan sangat membantu.`);
+  out.push(kb === "baik" ? `${n} sudah mampu berpikir mandiri dengan menyampaikan pendapat disertai alasan.` : kb === "berkembang" ? `Kemampuan berpikir mandiri ${n} sedang berkembang; ${n} sudah berani berpendapat, dan akan lebih baik bila setiap pendapat disertai alasan${nomor(lemah("berpikir_kritis"))}.` : `Kemampuan berpikir mandiri ${n} perlu perhatian; biasakan ${n} menjawab pertanyaan pendapat dengan kalimat "menurut saya ... karena ..."${nomor(lemah("berpikir_kritis"))}.`);
+  const lbl = { baik: "sangat baik", berkembang: "berkembang", perhatian: "perlu perhatian" }[kg];
+  out.push(`Secara umum, hasil asesmen ${n} berada pada kategori ${lbl} dengan nilai akhir ${g.total} dari 100.`);
+  out.push(kg === "baik" ? `Pertahankan semangat membacanya, dan teruskan dengan bacaan yang lebih menantang.` : kg === "berkembang" ? `Dengan latihan membaca dan menulis yang rutin, ${n} berpeluang terus meningkat pada asesmen berikutnya.` : `Pendampingan yang rutin dan sabar di rumah maupun di sekolah akan membantu ${n} berkembang pada asesmen berikutnya.`);
+  return out.join(" ");
+}
+
+/** Pecah kalimat sederhana (untuk memeriksa jumlah kalimat ringkasan). */
+export const sentences = (t: string): string[] => t.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[A-Z"'])/).filter((x) => x.trim());
+
+/** Prompt ringkasan hasil asesmen (instruksi dari pengguna, dengan data murid yang sebenarnya). */
+export function ringkasanPrompt(nama: string, level: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
+  const sub = aspekRaw(g.butir, "substansi"), tb = aspekRaw(g.butir, "tata_bahasa"), bm = aspekRaw(g.butir, "berpikir_kritis");
+  const det = ASPEK_ORDER.map((k) => `${ASPEK_LABEL[k]} (soal ${ASPEK_NOMOR[k]}): ` + g.butir.filter((b) => ASPEK_SOAL[k].includes(b.no)).map((b) => `no ${b.no} skor ${b.skor}/10${b.komentar ? ` (${b.komentar})` : ""}`).join("; ")).join("\n");
+  return `Instruksi Pembuatan Ringkasan Hasil Asesmen
+Buat ringkasan hasil asesmen tertulis murid berdasarkan empat komponen evaluasi berikut:
+1. Pemahaman substansi (0-30): 25-30 Sangat baik; 15-20 Berkembang; 0-10 Perlu perhatian.
+2. Tata bahasa (0-40): 30-40 Sangat baik; 15-25 Berkembang; 0-10 Perlu perhatian.
+3. Berpikir mandiri (0-30): 20-30 Sangat baik; 15-20 Berkembang; 0-10 Perlu perhatian.
+4. Kesimpulan umum (total 0-100): 80-100 Sangat baik; 50-75 Berkembang; 0-45 Perlu perhatian.
+
+Aturan:
+- Buat 5 sampai 6 kalimat (jangan kurang dari 4 dan jangan lebih dari 6). Kalimat pertama membahas pemahaman substansi, kedua tata bahasa, ketiga berpikir mandiri; kalimat berikutnya (1-3 kalimat) adalah kesimpulan umum berdasarkan total nilai dan ketiga aspek, ditutup arahan latihan.
+- Pilih kalimat evaluasi sesuai rentang nilai aktual murid.
+- Bahasa Indonesia yang santun, mendidik, positif, objektif, sederhana, dan mudah dipahami orang tua maupun guru. Jangan memakai kata bahasa tinggi.
+- Jangan menghakimi, merendahkan, atau memberi label negatif.
+- Bila nilai berada pada kategori berkembang atau perlu perhatian, beri arahan perbaikan yang konkret dan membangun, sesuai dengan pekerjaan murid pada data di bawah.
+- Jangan menyatakan kemampuan yang tidak didukung hasil penilaian. Jangan mengulang kalimat yang sama atau membuat evaluasi yang saling bertentangan. Jangan menambah informasi yang tidak ada di data.
+- Gunakan nama murid.
+
+DATA ASESMEN
+Nama murid: ${firstName(nama)} (level ${level})
+Substansi: ${sub}/30. Tata bahasa: ${tb}/40. Berpikir mandiri: ${bm}/30. Nilai akhir: ${g.total}/100.
+${det}
+
+Balas HANYA JSON: {"ringkasan":"kalimat 1 kalimat 2 ..."} (satu paragraf, tanpa tanda kutip ganda di dalam teks).`;
+}
+
+/** Ambil ringkasan dari balasan model; null bila jumlah kalimat di luar 4-6 atau kosong. */
+export function parseRingkasan(text: string): string | null {
+  const j = json(text);
+  const r = String(j?.ringkasan ?? "").replace(/\s+/g, " ").trim();
+  const n = sentences(r).length;
+  return r && n >= 4 && n <= 6 && r.length <= 1400 ? r : null;
 }

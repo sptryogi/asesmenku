@@ -146,11 +146,11 @@ export type SheetFull = {
   id: number; program_id: number; student_id: number; week: number; level: Level; title: string; book_id: number | null; book_title: string | null; source: "buku" | "ai";
   nis: string; name: string; kelas: string; questions: string[]; ocr: Ocr | null; answers: string[] | null; grade: GradeStored | null;
   score: number | null; status: "dibaca" | "dinilai" | "perlu_cek" | "dikonfirmasi"; note: string | null; scan_type: string | null; has_scan: boolean; updated_at: string; edited_at: string | null;
-  corrected_by: string | null; corrected_at: string | null;
+  corrected_by: string | null; corrected_at: string | null; created_at: string; program_name: string;
 };
 
 const BASE = `SELECT s.id, s.program_id, s.student_id, s.week, s.level, s.title, s.book_id, (SELECT title FROM ak_books WHERE id = s.book_id) AS book_title, s.source, st.nis, st.name, st.kelas, s.questions, s.ocr, s.answers, s.grade,
-       s.score::float AS score, s.status, (CASE WHEN s.source = 'buku' THEN btrim(regexp_replace(s.note, 'Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\\.( Judul terdekat di Pustaka:.*?bila itu bukunya\\.)?\\s*', '', 'g')) ELSE s.note END) AS note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at, s.corrected_by, s.corrected_at::text AS corrected_at
+       s.score::float AS score, s.status, (CASE WHEN s.source = 'buku' THEN btrim(regexp_replace(s.note, 'Teks buku ".*?" belum ada di Pustaka; AI memakai pengetahuannya sendiri\\.( Judul terdekat di Pustaka:.*?bila itu bukunya\\.)?\\s*', '', 'g')) ELSE s.note END) AS note, s.scan_type, (s.scan_b64 IS NOT NULL) AS has_scan, s.updated_at::text AS updated_at, s.edited_at::text AS edited_at, s.corrected_by, s.corrected_at::text AS corrected_at, s.created_at::text AS created_at, (SELECT name FROM ak_programs WHERE id = s.program_id) AS program_name
   FROM ak_sheets s JOIN ak_students st ON st.id = s.student_id`;
 const rank = (l: string) => ["Pemula", "Madya", "Mahir"].indexOf(l);
 const order = (a: SheetFull, b: SheetFull) => rank(a.level) - rank(b.level) || a.nis.localeCompare(b.nis, "id", { numeric: true }) || a.id - b.id;

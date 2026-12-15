@@ -139,3 +139,6 @@ Selama Drive belum terhubung / token mati, tombol upload otomatis kembali ke pem
 
 ## Cara OCR tulisan tangan
 Gambar dipertajam (resolusi tetap) lalu dibaca dengan prompt OCR. Bila `GEMINI_API_KEY` diisi (opsional; `GEMINI_MODEL` bawaan `gemini-3.5-flash-lite`), Gemini yang membaca; jika Gemini gagal (billing/kuota habis, error) atau balasannya tak terbaca, otomatis memakai DeepSeek bergambar (`DEEPSEEK_MODEL`, atau `DEEPSEEK_OCR_MODEL` bila diisi).
+
+## Lembar evaluasi (Hasil Asesmen)
+Template: logo Dian Rakyat kiri atas, judul "Hasil Asesmen", identitas (Nama Murid, Sekolah = nama program, NIS | Level, Kelas, Periode = tanggal lembar diproses), 4 kotak nilai (Substansi /30, Tata Bahasa /40, Berpikir Mandiri /30, Nilai Akhir /100), dan "Ringkasan hasil" 4-6 kalimat. Ringkasan ditulis AI saat admin menekan Nilai (instruksi rentang Sangat baik / Berkembang / Perlu perhatian); bila AI gagal atau jumlah kalimat di luar 4-6, dipakai ringkasan cadangan dari skor. Tombol **Semua evaluasi (PDF)** di tab Asesmen mingguan mengunduh satu PDF berisi semua halaman evaluasi minggu itu. Aspek "Berpikir kritis" kini bernama "Berpikir mandiri".
