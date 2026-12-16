@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkState, exchangeCode, saveRefreshToken } from "@/lib/gdrive";
+import { checkState, driveStatus, exchangeCode, saveRefreshToken } from "@/lib/gdrive";
 import { origin } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
@@ -16,5 +16,7 @@ export async function GET(req: Request) {
   const r = await exchangeCode(code, `${o}/api/drive/callback`);
   if (!r.ok) return back("gagal", r.error);
   await saveRefreshToken(r.refresh, decodeURIComponent(req.headers.get("x-ak-name") ?? "admin"));
+  // pastikan token baru benar-benar bisa dipakai (cocok dengan client id/secret di Vercel); bila tidak, tampilkan penyebab sebenarnya
+  try { await driveStatus(); } catch (e) { return back("gagal", e instanceof Error ? e.message : "Token tersimpan tetapi tidak bisa dipakai."); }
   return back("ok");
 }

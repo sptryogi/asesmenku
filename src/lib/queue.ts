@@ -3,9 +3,9 @@
 import { db } from "./db";
 import { transcribeScan } from "./grader";
 import { nameOk, UNREADABLE } from "./assess";
-import { fileNames, looseStudent, matchStudent, sameTitle } from "./match";
-import { resolveSet } from "./soalparse";
-import { getProgram, setsOfWeek, sheetByStudent, upsertSheet } from "./store";
+import { fileNames, looseStudent, matchStudent } from "./match";
+import { bankFor, mergeBank } from "./bank";
+import { getProgram, sheetByStudent, upsertSheet } from "./store";
 import { driveOn, syncSheet } from "./gdrive";
 import type { Ocr } from "./assess";
 import { scanQuestions } from "./soalparse";
@@ -80,40 +80,33 @@ async function gradeItem(it: Item): Promise<Outcome> {
     }
   }
 
-  // Soal: PDF atas nama murid, atau soal dengan judul yang sama dengan judul di kertas.
-  const sets = await setsOfWeek(it.program_id, it.week);
-  const res = resolveSet(sets, target.id, ocr.judul);
-  let questions: string[];
-  let title: string;
+  // Soal: dibaca dari lembar scan murid. Bank pertanyaan (Excel) hanya acuan opsional: bila soal di kertas cocok dengan bank, teks bank dipakai.
   const paperTitle = ocr.judul || "";
-  let qsrc: "list" | "scan" = "list";
+  const qsrc: "list" | "scan" = "scan";
   const notes: string[] = [];
-  if (res.set) {
-    questions = res.set.questions;
-    title = res.set.title;
-    if (questions.length < 10) return { status: "gagal", note: `Soal "${title}" hanya ${questions.length} nomor (harus 10).` };
+  const sq = scanQuestions(ocr.pertanyaan);
+  const bank = await bankFor(paperTitle, target.level).catch(() => null);
+  let questions: string[];
+  let ref: (string | null)[] | undefined;
+  let title = paperTitle || "(judul tidak terbaca)";
+  if (bank) {
+    const m = mergeBank(sq.questions.map((x) => (/^\(soal tidak terbaca/.test(x) ? "" : x)), bank.questions, bank.answers);
+    questions = m.questions;
+    ref = m.ref;
+    title = bank.title;
+    if (m.read + m.fromBank === 0 || m.questions.some((x) => /^\(soal tidak terbaca/.test(x))) notes.push(`Ada soal yang tidak terbaca dari kertas dan tidak ada di bank; periksa.`);
+    if (m.differ.length) notes.push(`Soal no ${m.differ.join(", ")} di kertas berbeda dari bank pertanyaan; dipakai soal dari kertas.`);
   } else {
-    // tidak ada daftar soal yang cocok: pakai soal yang tercetak di lembar yang sudah diisi
-    const sq = scanQuestions(ocr.pertanyaan);
-    if (sq.read < 5) return { status: "gagal", note: `Tidak ada daftar soal yang cocok untuk ${target.name}${paperTitle ? ` (judul di kertas "${paperTitle}")` : ""}, dan soal pada kertas juga tidak terbaca. Unggah PDF soalnya lalu "Coba lagi".` };
+    if (sq.read < 5) return { status: "gagal", note: `Soal pada kertas tidak terbaca${paperTitle ? ` (judul "${paperTitle}" tidak ada di bank pertanyaan)` : ", dan judul buku juga tidak terbaca"}. Unggah bank pertanyaan (Excel) di tab Pustaka atau pastikan scan jelas, lalu "Coba lagi".` };
     questions = sq.questions;
-    title = paperTitle || "(judul tidak terbaca)";
-    qsrc = "scan";
-    notes.push(res.alt ? `Soal diambil dari kertas karena berbeda dengan list PDF ${target.name} ("${res.alt.title}").` : `Soal diambil dari kertas (tidak ada list PDF untuk murid/judul ini).`);
     if (sq.read < 10) notes.push(`Hanya ${sq.read} dari 10 soal pada kertas yang terbaca; periksa.`);
     if (!paperTitle) notes.push("Judul buku di kertas tidak terbaca; isi judul agar buku di Pustaka dapat dipakai.");
   }
-  const conflict: Ocr["conflict"] = res.alt ? { kind: "list", setId: res.alt.setId, title: res.alt.title } : undefined;
-  if (res.set && res.alt) {
-    // judul di kertas berbeda dari PDF murid, tetapi ada soal bersudul sama dengan kertas: itu yang dipakai; PDF murid jadi pilihan lain
-    notes.push(`Judul di kertas ("${paperTitle}") berbeda dari list PDF ${target.name} ("${res.alt.title}"); dinilai memakai soal "${title}".`);
-  }
-  const ocrStored: Ocr = { ...ocr, qsrc, setId: res.set?.id, conflict };
+  const ocrStored: Ocr = { ...ocr, qsrc, ref: ref?.some(Boolean) ? ref : undefined };
 
   // Tahap 1 selesai di sini: lembar HANYA dibaca (transkrip OCR + murid + soal). Penilaian AI dijalankan admin lewat tombol "Nilai"
   // setelah jawaban dikoreksi, jadi tidak ada skor di tahap ini.
   if (!viaFile && !nameOk(ocr.nama, target.name)) notes.push(`Nama di kertas "${ocr.nama}" berbeda dari ${target.name}; pastikan lembar ini benar milik murid tersebut.`);
-  if (res.set && !res.alt && ocr.judul && !sameTitle(ocr.judul, title)) notes.push(`Judul di kertas "${ocr.judul}" berbeda dari soal "${title}".`);
   if (ocr.jawaban.some((x) => x.includes(UNREADABLE))) notes.push("Ada kata yang tidak terbaca; periksa dengan scan asli lalu perbaiki.");
   if (ocr.perluCek) notes.push(ocr.alasan || "Scan kurang jelas.");
 

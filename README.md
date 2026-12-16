@@ -7,7 +7,7 @@ Next.js 15 · Vercel · Neon (Postgres) · DeepSeek.
 1. **Program** — rentang minggu bebas (mis. 3–14), tanpa jadwal.
 2. **Murid** — Excel: NIS, Nama Murid, Kelas, Level (Pemula/Madya/Mahir). Nama kolom boleh beda.
 3. **Pustaka Buku** — PDF buku (8–10 atau lebih) sebagai pengetahuan penilai.
-4. **Asesmen tiap minggu** — unggah PDF soal → unggah scan jawaban. Tidak ada file alokasi: murid dikenali dari NIS/nama di kertas, dan soal dipilih dari judul buku yang tertulis di kertas (atau PDF soal atas nama murid itu).
+4. **Asesmen tiap minggu** — unggah scan jawaban. Murid dikenali dari NIS/nama di kertas; soal dibaca dari kertas. Bank pertanyaan Excel (tab Pustaka, opsional, disimpan di tabel `ak_bank`) dipakai sebagai acuan teks soal bila cocok dengan soal di kertas.
    - Murid dikenali berurutan dari: nama file (mis. `Ethan - Siklus 5.pdf`), NIS/nama di kertas, lalu kemiripan per kata. Bila tidak ada di data murid, muncul peringatan merah — tambahkan di tab Murid (Excel atau "Tambah satu murid manual"), lalu "Coba lagi".
    - Bila tidak ada list PDF untuk murid/minggu itu, soal diambil dari kertas yang sudah diisi. Bila judul di kertas berbeda dari list PDF murid, di lembar hasil ada tombol untuk memilih soal "sesuai kertas" atau "sesuai list PDF".
 5. **Hasil & Rekap** — bandingkan scan/transkrip/jawaban edit/nilai, unduh, rekap Excel/PDF.
@@ -66,7 +66,7 @@ Vercel → **Settings → Environment Variables**:
 1. Masuk sebagai **admin** → tab **Program** → buat program & rentang minggu.
 2. Tab **Murid** → unggah Excel murid.
 3. Tab **Pustaka Buku** → unggah PDF buku (lihat bagian di bawah).
-4. Tab **Asesmen** → pilih minggu → unggah PDF soal → unggah scan → tunggu bar progres.
+4. Tab **Asesmen** → pilih minggu → unggah scan → tunggu bar progres.
 5. Bagikan alamat aplikasi ke pengguna lain; mereka mendaftar sebagai pelihat.
 
 ### Catatan Vercel

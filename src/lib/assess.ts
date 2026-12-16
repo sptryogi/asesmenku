@@ -3,14 +3,14 @@ import { nameScore } from "./match";
 import type { Level } from "./types";
 
 /** pertanyaan = soal cetak yang terbaca dari kertas; qsrc = asal soal yang dipakai; setId = id daftar soal PDF yang dipakai; conflict = pilihan lain (soal list PDF atau soal kertas) yang bisa dipakai pengganti. */
-export type Ocr = { nis: string; nama: string; level?: string; judul: string; jawaban: string[]; pertanyaan?: string[]; qsrc?: "list" | "scan"; setId?: number; conflict?: { kind: "list" | "scan"; setId?: number; title: string }; perluCek: boolean; alasan: string };
+export type Ocr = { ref?: (string | null)[]; nis: string; nama: string; level?: string; judul: string; jawaban: string[]; pertanyaan?: string[]; qsrc?: "list" | "scan"; setId?: number; conflict?: { kind: "list" | "scan"; setId?: number; title: string }; perluCek: boolean; alasan: string };
 /** tahan tidak dipakai lagi (selalu false): penilaian hanya dijalankan admin setelah mengoreksi. kunci/kutipan = jawaban acuan dan potongan buku asalnya; verif = kutipan ditemukan di teks buku. */
 export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boolean; kunci?: string; kutipan?: string; verif?: boolean };
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
 export type Assessment = { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number };
 export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string; ringkasan?: string };
-export type Key = { no: number; question: string };
+export type Key = { no: number; question: string; ref?: string };
 
 export const ASPEK_LABEL: Record<AspekKey, string> = { substansi: "Substansi", tata_bahasa: "Tata bahasa", berpikir_kritis: "Berpikir mandiri" };
 export const ASPEK_ORDER: AspekKey[] = ["substansi", "tata_bahasa", "berpikir_kritis"];
@@ -150,7 +150,7 @@ export function fixedOf(prev: Prev | null | undefined, answers: string[]): Map<n
 export function assessPrompt(level: string, title: string, keys: Key[], answers: string[], excerpts: string | null, prev?: Prev | null): string {
   const fixed = fixedOf(prev, answers);
   const blok = keys.map((k) => {
-    const base = `Soal ${k.no}: ${k.question}\nJawaban murid: ${answers[k.no - 1]?.trim() || "(kosong)"}`;
+    const base = `Soal ${k.no}: ${k.question}${k.ref ? `\nJawaban yang diharapkan (referensi dari bank soal): ${k.ref}` : ""}\nJawaban murid: ${answers[k.no - 1]?.trim() || "(kosong)"}`;
     const f = fixed.get(k.no);
     if (f) return `${base}\n(SUDAH DINILAI, JANGAN DIUBAH: skor ${f.skor}${f.kunci ? `; kunci: ${f.kunci}` : ""}. Salin skor ini.)`;
     const pk = prev?.butir[k.no - 1]?.kunci;
@@ -184,6 +184,8 @@ C. Soal BERPIKIR MANDIRI / KRITIS (soal 8-10):
 
 Rubrik di atas yang menentukan skor; keterangan level murid hanya membantu menimbang ketika ragu. Soal 8-10 tidak punya jawaban benar-salah mutlak: nilai apakah substansi dijawab dan ada alasannya. Ejaan tidak menurunkan skor soal substansi lebih dari 5 dan tidak memengaruhi soal 8-10.
 Jawaban yang mengandung ${UNREADABLE}: beri skor 0 dan tahan=true (bukti belum pasti, bukan jawaban kosong).
+
+Bila sebuah soal punya "Jawaban yang diharapkan (referensi dari bank soal)", pakai itu sebagai pegangan utama jawaban yang benar untuk soal 1-7, dan sebagai contoh arah jawaban untuk soal 8-10 (jawaban murid boleh berbeda selama substansinya terjawab dan beralasan). Tetap cari kutipan di isi buku; bila referensi jelas bertentangan dengan isi buku, utamakan buku dan tulis hal itu di komentar.
 
 CARA MENILAI (wajib, urut, untuk setiap soal):
 1. Cari di ISI BUKU bagian yang menjawab soal itu. Salin potongannya PERSIS (maks. 25 kata, kata demi kata dari buku) ke "kutipan". Untuk soal 8-10 yang berupa pendapat, "kutipan" boleh kosong.

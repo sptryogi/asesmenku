@@ -11,17 +11,24 @@ import { hmac, safeEqual } from "./auth";
 export const driveOn = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GDRIVE_SEKOLAH_ID);
 const TOKEN_URL = () => (process.env.GDRIVE_TEST_BASE ? `${ROOT}/token` : "https://oauth2.googleapis.com/token");
 
-let rt: { v: string | null; exp: number } | null = null;
-async function refreshToken(): Promise<string | null> {
+const tidy = (v: string | null | undefined) => (v ?? "").trim().replace(/^["']|["']$/g, "").trim() || null;
+const cid = () => tidy(process.env.GOOGLE_CLIENT_ID) ?? "";
+const csec = () => tidy(process.env.GOOGLE_CLIENT_SECRET) ?? "";
+type Cand = { src: "database" | "env"; v: string };
+let rt: { v: Cand[]; exp: number } | null = null;
+/** Calon refresh token: hasil otorisasi di aplikasi (database) dan env GOOGLE_REFRESH_TOKEN. Keduanya dicoba bergantian. */
+async function refreshTokens(): Promise<Cand[]> {
   if (rt && rt.exp > Date.now()) return rt.v;
-  let v: string | null = null;
+  const out: Cand[] = [];
   try {
     const r = (await (await db()).query(`SELECT val FROM ak_settings WHERE key = 'gdrive_refresh_token'`)) as { val: string }[];
-    v = r[0]?.val ?? null;
+    const v = tidy(r[0]?.val);
+    if (v) out.push({ src: "database", v });
   } catch { /* database belum siap: pakai env */ }
-  v = v || process.env.GOOGLE_REFRESH_TOKEN || null;
-  rt = { v, exp: Date.now() + 20_000 };
-  return v;
+  const e = tidy(process.env.GOOGLE_REFRESH_TOKEN);
+  if (e && !out.some((x) => x.v === e)) out.push({ src: "env", v: e });
+  rt = { v: out, exp: Date.now() + 20_000 };
+  return out;
 }
 /** Simpan refresh token hasil otorisasi di aplikasi (menggantikan env). */
 export async function saveRefreshToken(token: string, by: string): Promise<void> {
@@ -48,11 +55,11 @@ export async function checkState(st: string): Promise<boolean> {
   return safeEqual(sig, await stateSig(ts));
 }
 export function authUrl(redirect: string, state: string): string {
-  const q = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, redirect_uri: redirect, response_type: "code", scope: "https://www.googleapis.com/auth/drive", access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
+  const q = new URLSearchParams({ client_id: cid(), redirect_uri: redirect, response_type: "code", scope: "https://www.googleapis.com/auth/drive", access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
   return `${process.env.GDRIVE_TEST_BASE ? ROOT + "/auth" : "https://accounts.google.com/o/oauth2/v2/auth"}?${q}`;
 }
 export async function exchangeCode(code: string, redirect: string): Promise<{ ok: true; refresh: string } | { ok: false; error: string }> {
-  const r = await fetch(TOKEN_URL(), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, redirect_uri: redirect, grant_type: "authorization_code" }) });
+  const r = await fetch(TOKEN_URL(), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: cid(), client_secret: csec(), redirect_uri: redirect, grant_type: "authorization_code" }) });
   const j = (await r.json().catch(() => ({}))) as { refresh_token?: string; error?: string; error_description?: string };
   if (!r.ok || !j.refresh_token) return { ok: false, error: j.refresh_token === undefined && r.ok ? "Google tidak mengirim refresh token. Cabut akses aplikasi di akun Google lalu coba lagi." : `${j.error ?? r.status}: ${j.error_description ?? ""}` };
   return { ok: true, refresh: j.refresh_token };
@@ -68,17 +75,24 @@ const clean = (s: string) => s.replace(/[\\/]+/g, "-").trim() || "x";
 let tok: { v: string; exp: number } | null = null;
 async function token(): Promise<string> {
   if (tok && tok.exp > Date.now() + 60_000) return tok.v;
-  const refresh = await refreshToken();
-  if (!refresh) throw new Error("Google Drive belum diotorisasi. Admin: klik \"Hubungkan Google Drive\" di tab Asesmen.");
-  const r = await fetch(TOKEN_URL(), {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID!, client_secret: process.env.GOOGLE_CLIENT_SECRET!, refresh_token: refresh, grant_type: "refresh_token" }),
-  });
-  const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error_description?: string };
-  if (!r.ok || !j.access_token) throw new Error(`Token Google gagal (${(j as { error?: string }).error ?? r.status}): ${j.error_description ?? ""}${(j as { error?: string }).error === "invalid_grant" ? " — izin Google Drive kedaluwarsa/dicabut. Admin: klik 'Hubungkan Google Drive' di tab Asesmen untuk memberi izin ulang." : ""}`);
-  tok = { v: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
-  return tok.v;
+  const cands = await refreshTokens();
+  if (!cands.length) throw new Error("Google Drive belum diotorisasi. Admin: klik \"Hubungkan Google Drive\" di tab Asesmen.");
+  const errs: string[] = [];
+  for (const c of cands) {
+    const r = await fetch(TOKEN_URL(), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: cid(), client_secret: csec(), refresh_token: c.v, grant_type: "refresh_token" }),
+    });
+    const j = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
+    if (r.ok && j.access_token) {
+      tok = { v: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
+      return tok.v;
+    }
+    errs.push(`token ${c.src}: ${j.error ?? r.status}`);
+  }
+  const hint = errs.some((x) => x.includes("unauthorized_client") || x.includes("invalid_client")) ? " Penyebab umum: token dibuat dengan Client ID berbeda dari GOOGLE_CLIENT_ID/SECRET di Vercel, atau Client ID/Secret salah/ada spasi. Klik Hubungkan Google Drive (memakai client yang sama)." : errs.some((x) => x.includes("invalid_grant")) ? " Token kedaluwarsa/dicabut; klik Hubungkan Google Drive." : "";
+  throw new Error(`Token Google gagal (${errs.join("; ")}).${hint}`);
 }
 async function g(url: string, init: RequestInit = {}): Promise<Response> {
   let last: Response | null = null;
@@ -117,7 +131,15 @@ export function ensureFolder(path: string[]): Promise<string> {
       if (f) return f.id;
       const r = await g(`${API}/files?fields=id&${FL}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent] }) });
       if (!r.ok) throw new Error(`Buat folder gagal: ${(await r.text()).slice(0, 200)}`);
-      return ((await r.json()) as { id: string }).id;
+      const id = ((await r.json()) as { id: string }).id;
+      // jika instance lain membuat folder yang sama bersamaan, pakai yang tertua agar semua sepakat pada satu folder
+      try {
+        const q = `'${parent}' in parents and name='${esc(name)}' and trashed=false and mimeType='${FOLDER}'`;
+        const l = await g(`${API}/files?q=${encodeURIComponent(q)}&orderBy=createdTime&fields=files(id)&pageSize=5&${FL}`);
+        const first = l.ok ? ((await l.json()) as { files: { id: string }[] }).files[0]?.id : undefined;
+        if (first && first !== id) { await g(`${API}/files/${id}?${FL}`, { method: "DELETE" }).catch(() => {}); return first; }
+      } catch { /* abaikan */ }
+      return id;
     })();
     inflight.set(key, p);
     // cache singkat: hanya untuk menggabungkan panggilan paralel; folder yang dihapus/diganti di Drive terdeteksi lagi setelah 30 detik

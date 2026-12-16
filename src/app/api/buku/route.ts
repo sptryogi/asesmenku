@@ -15,7 +15,7 @@ export const GET = guard(async (req: Request) => {
   let missing: { title: string; weeks: number[] }[] = [];
   if (Number.isInteger(pid)) {
     const q = await db();
-    const r = (await q.query(`SELECT title, array_agg(DISTINCT week ORDER BY week) AS weeks FROM ak_question_sets WHERE program_id = $1 AND title <> '' GROUP BY title ORDER BY min(week), title`, [pid])) as { title: string; weeks: number[] }[];
+    const r = (await q.query(`SELECT title, array_agg(DISTINCT week ORDER BY week) AS weeks FROM ak_sheets WHERE program_id = $1 AND title <> '' AND title NOT LIKE '(%' GROUP BY title ORDER BY min(week), title`, [pid])) as { title: string; weeks: number[] }[];
     const found = await Promise.all(r.map((x) => findBook(x.title)));
     missing = r.filter((_, i) => !found[i]);
   }

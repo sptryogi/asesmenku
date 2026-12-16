@@ -139,7 +139,7 @@ export async function setsOfWeek(programId: number, week: number): Promise<{ id:
   return (await q.query(`SELECT id, title, student_id, questions FROM ak_question_sets WHERE program_id = $1 AND week = $2 ORDER BY id`, [programId, week])) as never;
 }
 
-export const toKeys = (qs: string[]): Key[] => qs.map((question, i) => ({ no: i + 1, question }));
+export const toKeys = (qs: string[], ref?: (string | null)[]): Key[] => qs.map((question, i) => ({ no: i + 1, question, ...(ref?.[i] ? { ref: ref[i]! } : {}) }));
 
 // ---------- lembar jawaban ----------
 export type SheetFull = {

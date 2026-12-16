@@ -274,11 +274,17 @@ export function toReadInput(s: SheetFull): DocInput | null {
 }
 export function toDocInput(s: SheetFull): DocInput | null {
   if (!s.grade || !s.ocr) return null;
-  const d = new Date(s.updated_at.replace(" ", "T") + (/[zZ]|[+-]\d\d(:?\d\d)?$/.test(s.updated_at) ? "" : "Z"));
+  const fmt = (v: string | null | undefined, month: "short" | "long") => {
+    let t = String(v ?? "").trim().replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+    if (!/[zZ]$|[+-]\d\d:?\d\d$/.test(t)) t += "Z";
+    let d = new Date(t);
+    if (Number.isNaN(d.getTime())) d = new Date(); // tidak pernah menampilkan "Invalid Date"
+    return d.toLocaleDateString("id-ID", { day: "numeric", month, year: "numeric", timeZone: "Asia/Jakarta" });
+  };
   return {
     name: s.name, nis: s.nis, kelas: s.kelas, level: s.level, title: s.title || "-", week: s.week,
-    date: d.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" }),
-    school: s.program_name, period: new Date(s.created_at.replace(" ", "T") + (/[zZ]|[+-]\d\d(:?\d\d)?$/.test(s.created_at) ? "" : "Z")).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }),
+    date: fmt(s.updated_at, "short"),
+    school: s.program_name, period: fmt(s.created_at, "long"),
     keys: s.questions.map((question, idx) => ({ no: idx + 1, question })), ocrAnswers: s.ocr.jawaban, answers: s.answers ?? s.ocr.jawaban, grade: s.grade, sumber: s.source, correctedBy: s.corrected_by,
   };
 }

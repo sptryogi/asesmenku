@@ -8,7 +8,6 @@ import Hasil from "./Hasil";
 import { isPdf, openScanPdf, pdfPageLines, shrinkImage } from "./pdfclient";
 import { Empty, LevelBadge, Notice, WeekChips, api, del, fmtEta, post, toMsg, useApp, useInterval, useWeek, type Msg } from "./ui";
 
-type SoalData = { sets: { id: number; title: string; student_id: number | null; student_name: string | null; name_read: string; questions: string[]; source: string }[] };
 
 export default function AsesmenTab() {
   const { program, role, go } = useApp();
@@ -16,16 +15,13 @@ export default function AsesmenTab() {
   const [studs, setStuds] = useState<{ id: number; name: string }[]>([]);
   const [week, setWeek] = useWeek(program, "asesmen-week");
   const [info, setInfo] = useState<WeekInfo[]>([]);
-  const [soal, setSoal] = useState<SoalData | null>(null);
   const [qv, setQv] = useState<QueueView | null>(null);
-  const [msgSoal, setMsgSoal] = useState<Msg>(null);
   const [msgScan, setMsgScan] = useState<Msg>(null);
   const [prog, setProg] = useState("");
   const [up, setUp] = useState<{ done: number; total: number } | null>(null);
   const [rk, setRk] = useState(0);
   const since = useRef(Date.now() - 30 * 60_000);
   const idle = useRef(0);
-  const soalFile = useRef<HTMLInputElement>(null);
   const scanFile = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   // Google Drive: pilih file scan dari folder {Program}/Minggu N/{Level}, dan salin hasil ke Drive
@@ -87,12 +83,6 @@ export default function AsesmenTab() {
     if (r.ok) setInfo(r.data);
   }, [program]);
 
-  const loadSoal = useCallback(async () => {
-    if (!program || !week) return;
-    const r = await api<SoalData>(`/api/soal?program=${program.id}&week=${week}`);
-    if (r.ok) setSoal(r.data);
-  }, [program, week]);
-
   const pollQueue = useCallback(async () => {
     if (!program || !week) return;
     const r = await api<QueueView>(`/api/asesmen/queue?program=${program.id}&week=${week}&since=${since.current}`);
@@ -112,53 +102,20 @@ export default function AsesmenTab() {
     if (!active) loadInfo();
   }, [program, week, loadInfo]);
 
-  useEffect(() => { setSoal(null); setQv(null); setMsgSoal(null); setMsgScan(null); since.current = Date.now() - 30 * 60_000; loadSoal(); pollQueue(); }, [program?.id, week]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setQv(null); setMsgScan(null); since.current = Date.now() - 30 * 60_000; pollQueue(); }, [program?.id, week]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadInfo(); }, [loadInfo]);
   useEffect(() => { if (program && !ro) api<{ id: number; name: string }[]>(`/api/students?program=${program.id}`).then((r) => r.ok && setStuds(r.data)); }, [program?.id, ro]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const active = (qv?.stat.menunggu ?? 0) + (qv?.stat.diproses ?? 0) > 0;
   useInterval(pollQueue, active || up ? 3000 : null);
+  // admin lain bisa bekerja di program/minggu yang sama: segarkan berkala (tiap 10 dtk) selama tab terlihat
+  useInterval(() => { if (typeof document === "undefined" || document.visibilityState === "visible") pollQueue(); }, active || up ? null : 10_000);
 
   if (!program) return <Setup step={0} />;
   if (!program.students) return <Setup step={1} />;
   const prg = program;
   const wk = week ?? prg.week_from;
   const wi = info.find((i) => i.week === wk);
-
-  // ---------- 1. unggah soal ----------
-  async function uploadSoal(files: File[]) {
-    setMsgSoal({ kind: "info", text: "Membaca PDF soal…" });
-    const items: object[] = [];
-    const notes: string[] = [];
-    for (const f of files) {
-      try {
-        const pages = await pdfPageLines(f, (i, n) => setProg(`Membaca ${f.name}: halaman ${i}/${n}`));
-        const fn = identFromFilename(f.name);
-        pages.forEach((lines, i) => {
-          const q = parseQuestionPage(lines);
-          const src = `${f.name}${pages.length > 1 ? ` hal. ${i + 1}` : ""}`;
-          if (!q) return notes.push(`${src}: bukan lembar asesmen (tidak ada "Nama:" / soal bernomor).`);
-          items.push({ title: q.title, nama: q.nama || (pages.length === 1 ? fn.nama : ""), nis: q.nis || (pages.length === 1 ? fn.nis : ""), kelas: q.kelas, level: q.level, questions: q.questions, source: src });
-        });
-      } catch {
-        notes.push(`${f.name}: PDF tidak dapat dibaca.`);
-      }
-    }
-    setProg("");
-    if (!items.length) return setMsgSoal({ kind: "err", text: "Tidak ada halaman soal yang terbaca.", items: notes });
-    let saved = 0;
-    const warn: string[] = [...notes];
-    for (let i = 0; i < items.length; i += 150) {
-      const r = await post("/api/soal", { program: prg.id, week: wk, items: items.slice(i, i + 150) });
-      if (!r.ok) return setMsgSoal({ kind: "err", text: r.error ?? "Gagal menyimpan soal.", items: r.details });
-      saved += items.slice(i, i + 150).length;
-      warn.push(...(r.details ?? []));
-    }
-    setMsgSoal({ kind: warn.length ? "warn" : "ok", text: `${saved} halaman soal dibaca dan disimpan.`, items: warn });
-    await loadSoal();
-    await loadInfo();
-    if (soalFile.current) soalFile.current.value = "";
-  }
 
   // ---------- 2. unggah scan ----------
   async function sendScan(blob: Blob, label: string): Promise<string | null> {
@@ -215,49 +172,15 @@ export default function AsesmenTab() {
     <>
       <div className="hero">
         <h1>Asesmen Membaca</h1>
-        <p>{ro ? "Pantau progres penilaian tiap minggu dan lihat hasilnya." : "Pilih minggu → unggah daftar soal → unggah scan jawaban → AI membaca (OCR); admin mengoreksi lalu menekan Nilai. Murid dan judul buku dikenali langsung dari lembar scan."}</p>
+        <p>{ro ? "Pantau progres penilaian tiap minggu dan lihat hasilnya." : "Pilih minggu → unggah scan jawaban → AI membaca (OCR); admin mengoreksi lalu menekan Nilai. Murid dan judul buku dikenali langsung dari lembar scan."}</p>
       </div>
       <div className="card">
         <WeekChips from={prg.week_from} to={prg.week_to} value={wk} onChange={setWeek} sub={(w) => { const x = info.find((i) => i.week === w); return x?.graded ? `${x.graded} dinilai${x.avg !== null ? ` · rata² ${x.avg}` : ""}` : x?.soal ? `${x.soal} soal` : "kosong"; }} />
       </div>
 
-      {/* 1. SOAL */}
-      {!ro && <section className="card" aria-labelledby="h-soal">
-        <h2 id="h-soal">1 · Daftar pertanyaan (PDF)</h2>
-        <p className="small muted">Satu PDF per murid, atau satu PDF berisi banyak halaman (satu halaman per judul). Judul, nama, dan soal 1–10 dibaca otomatis. Murid tanpa PDF atas namanya memakai soal yang judulnya sama dengan judul buku yang tertulis di lembar scan jawabannya.</p>
-        <div className="row">
-          <input ref={soalFile} type="file" accept="application/pdf,.pdf" multiple hidden onChange={(e) => e.target.files?.length && uploadSoal([...e.target.files])} />
-          <button className="btn primary" disabled={!!prog} onClick={() => soalFile.current?.click()}>{prog ? "Membaca…" : "Unggah PDF soal"}</button>
-          {(soal?.sets.length ?? 0) > 0 && (
-            <button className="btn danger sm" onClick={async () => { if (confirm(`Hapus semua daftar soal minggu ke-${wk}?`)) { await del(`/api/soal?program=${prg.id}&week=${wk}&all=1`); await loadSoal(); await loadInfo(); } }}>Hapus semua soal minggu ini</button>
-          )}
-        </div>
-        {prog && <div className="notice info">{prog}</div>}
-        <Notice m={msgSoal} onClose={() => setMsgSoal(null)} />
-        {soal && soal.sets.length > 0 && (
-          <details className="fold" style={{ marginTop: 10 }} open={soal.sets.length <= 6}>
-            <summary>{soal.sets.length} daftar soal tersimpan minggu ini</summary>
-            <div className="tablewrap" style={{ marginTop: 8 }}>
-              <table>
-                <thead><tr><th>Judul</th><th>Untuk</th><th /></tr></thead>
-                <tbody>
-                  {soal.sets.map((x) => (
-                    <tr key={x.id}>
-                      <td>{x.title}</td>
-                      <td>{x.student_name ? x.student_name : <span className="pill info">semua murid dengan judul ini</span>}</td>
-                      <td><button className="btn sm danger" onClick={async () => { await del(`/api/soal?id=${x.id}`); await loadSoal(); await loadInfo(); }}>Hapus</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </details>
-        )}
-      </section>}
-
       {/* 2. SCAN */}
       {!ro && <section className="card" aria-labelledby="h-scan">
-        <h2 id="h-scan">2 · Unggah hasil scan jawaban</h2>
+        <h2 id="h-scan">1 · Unggah hasil scan jawaban</h2>
         <p className="small muted">{drv ? <>Pilih level untuk membuka folder Drive <b>{program?.name}/Minggu {week}/&lt;Level&gt;</b>, lalu pilih file scan yang akan diproses (dibaca saja; penilaian dilakukan admin setelah koreksi).</> : "PDF (satu murid satu halaman, boleh banyak halaman), atau gambar JPG/PNG satu murid satu file."} Murid dikenali dari NIS/nama di kertas, dan soalnya dari judul buku di kertas — tidak perlu file alokasi.</p>
         {drv ? (
           <div className="row" style={{ marginTop: 8 }}>
@@ -368,14 +291,13 @@ export default function AsesmenTab() {
           <div className="row">
             <span className="pill ok">{wi.graded} lembar dibaca</span>
             {wi.avg !== null && <span className="pill info">rata-rata {wi.avg}</span>}
-            <span className="pill">{wi.soal} daftar soal</span>
           </div>
         </div>
       )}
 
       {/* 3. HASIL */}
       <section aria-labelledby="h-hasil">
-        <h2 id="h-hasil" style={{ margin: "18px 0 10px" }}>{ro ? "" : "3 · "}Hasil minggu ke-{wk}</h2>
+        <h2 id="h-hasil" style={{ margin: "18px 0 10px" }}>{ro ? "" : "2 · "}Hasil minggu ke-{wk}</h2>
         <Hasil programId={prg.id} week={wk} refreshKey={rk} />
       </section>
     </>
