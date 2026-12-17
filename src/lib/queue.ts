@@ -125,7 +125,9 @@ export async function runQueue(budgetMs: number): Promise<boolean> {
   const end = Date.now() + budgetMs;
   try {
     await q.query(`UPDATE ak_queue SET status = 'menunggu' WHERE status = 'diproses' AND started_at < now() - interval '3 minutes'`);
-    while (Date.now() < end - 12_000) {
+    // satu putaran (batch) per panggilan fungsi: satu lembar bisa memakan ±50 dtk (batas fungsi 60 dtk); sisanya disambung pekerja berikutnya
+    const t0 = Date.now();
+    while (Date.now() < t0 + 8_000 && Date.now() < end) {
       const got = (await q.query(
         `UPDATE ak_queue SET status = 'diproses', started_at = now(), attempts = attempts + 1
           WHERE id IN (SELECT id FROM ak_queue WHERE status = 'menunggu' ORDER BY id LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)

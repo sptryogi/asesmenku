@@ -9,7 +9,7 @@ export const graderReady = () => !!process.env.DEEPSEEK_API_KEY;
 type Ask = { ok: true; text: string } | { ok: false; error: string };
 
 /** Panggilan DeepSeek generik (teks, atau teks + 1 gambar). Mode berpikir dimatikan: ia memakai jatah max_tokens sehingga JSON bisa kosong/terpotong. */
-async function ask(content: unknown, max: number, model: string = MODEL): Promise<Ask> {
+async function ask(content: unknown, max: number, model: string = MODEL, timeoutMs = 55_000): Promise<Ask> {
   const key = process.env.DEEPSEEK_API_KEY;
   if (!key) return { ok: false, error: "DEEPSEEK_API_KEY belum diisi di Vercel (Settings → Environment Variables)." };
   try {
@@ -17,6 +17,7 @@ async function ask(content: unknown, max: number, model: string = MODEL): Promis
       method: "POST",
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({ model, max_tokens: max, temperature: 0, thinking: { type: "disabled" }, messages: [{ role: "user", content }] }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       console.error("DeepSeek gagal:", res.status, (await res.text()).slice(0, 300));
@@ -32,7 +33,7 @@ async function ask(content: unknown, max: number, model: string = MODEL): Promis
 
 /** Tahap 1: OCR tulisan tangan -> transkrip apa adanya (tanpa menilai, tanpa memperbaiki). */
 /** Gemini (opsional, GEMINI_API_KEY): membaca gambar dengan prompt yang sama. Null bila tidak ada key atau panggilan gagal (lalu dipakai DeepSeek). */
-async function askGemini(image: Buffer, mime: string, prompt: string): Promise<string | null> {
+async function askGemini(image: Buffer, mime: string, prompt: string, timeoutMs: number): Promise<string | null> {
   const gk = process.env.GEMINI_API_KEY;
   if (!gk) return null;
   try {
@@ -42,11 +43,12 @@ async function askGemini(image: Buffer, mime: string, prompt: string): Promise<s
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": gk },
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime, data: image.toString("base64") } }, { text: prompt }] }], generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 4000 } }),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) { console.error("Gemini gagal, pakai DeepSeek:", res.status, (await res.text()).slice(0, 200)); return null; }
-    const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    const text = j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[] };
+    // bagian "thought" (catatan berpikir model) bukan jawaban; dibuang agar JSON tidak tercampur teks penalaran
+    const text = j.candidates?.[0]?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("") ?? "";
     return text || null;
   } catch (e) {
     console.error("Gemini gagal, pakai DeepSeek:", e instanceof Error ? e.message : e);
@@ -59,14 +61,16 @@ async function askGemini(image: Buffer, mime: string, prompt: string): Promise<s
  * Bila GEMINI_API_KEY diisi, Gemini yang membaca; bila Gemini gagal atau balasannya tidak dapat dipahami, DeepSeek bergambar yang membaca.
  */
 export async function transcribeScan(image: Buffer, mediaType: string): Promise<{ ok: true; ocr: Ocr } | { ok: false; error: string }> {
+  // Seluruh pembacaan harus selesai < 60 dtk (batas fungsi Vercel): Gemini maks 25 dtk, sisanya untuk DeepSeek.
+  const t0 = Date.now();
   const e = await enhanceScan(image, mediaType);
-  const g = await askGemini(e.buf, e.type, ocrPrompt());
+  const g = await askGemini(e.buf, e.type, ocrPrompt(), 25_000);
   if (g) {
     const ocr = parseOcr(g);
     if (ocr) return { ok: true, ocr };
     console.error("Balasan Gemini tidak dapat dipahami, pakai DeepSeek:", g.slice(0, 200));
   }
-  const r = await ask([{ type: "image_url", image_url: { url: `data:${e.type};base64,${e.buf.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL);
+  const r = await ask([{ type: "image_url", image_url: { url: `data:${e.type};base64,${e.buf.toString("base64")}`, detail: "high" } }, { type: "text", text: ocrPrompt() }], 4000, process.env.DEEPSEEK_OCR_MODEL || MODEL, Math.max(12_000, 50_000 - (Date.now() - t0)));
   if (!r.ok) return r;
   const ocr = parseOcr(r.text);
   if (!ocr) console.error("OCR tidak terbaca. Balasan model:", r.text.slice(0, 500));
