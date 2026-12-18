@@ -64,11 +64,11 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
 
   // lembar yang dulu dinilai tanpa teks buku, padahal kini bukunya sudah ada di Pustaka
   const regradable = (items ?? []).filter((i) => i.graded && i.source === "ai" && missing !== null && !missing.includes(i.title));
-  async function regradeAll(list: Item[]) {
+  async function regradeAll(list: Item[], fresh = false) {
     let fail = 0;
     for (let k = 0; k < list.length; k++) {
       setRg({ i: k + 1, n: list.length });
-      const r = await patch(`/api/asesmen/sheets/${list[k].id}`, { program: programId, regrade: true });
+      const r = await patch(`/api/asesmen/sheets/${list[k].id}`, { program: programId, regrade: true, ...(fresh ? { fresh: true } : {}) });
       if (!r.ok) fail++;
     }
     setRg(null);
@@ -106,8 +106,9 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
           <a className="btn sm" href={dl("pdf")}>PDF per murid</a>
           <a className="btn sm" href={dl("evaluasi")}>Semua evaluasi (PDF)</a>
           {!ro && toGrade.length > 0 && <button className="btn sm primary" style={{ marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm(`Nilai ${toGrade.length} lembar yang sudah dikoreksi?`) && regradeAll(toGrade)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : `Nilai semua yang sudah dikoreksi (${toGrade.length})`}</button>}
-          {!ro && items.some((i) => i.graded) && <button className="btn sm" style={toGrade.length ? undefined : { marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm("Nilai ulang semua lembar yang sudah dinilai (jawaban yang tidak berubah tetap memakai skor lamanya)?") && regradeAll(items.filter((i) => i.graded))}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang semua"}</button>}
+          {!ro && items.some((i) => i.graded) && <button className="btn sm" style={toGrade.length ? undefined : { marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm("Nilai ulang SEMUA lembar yang sudah dinilai satu per satu dengan prompt penilaian terbaru? Skor lama tidak dikunci, jadi nilai bisa berubah.") && regradeAll(items.filter((i) => i.graded), true)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang semua"}</button>}
         </div>
+        {rg && <div className="bar" style={{ marginTop: 8 }}><i style={{ width: `${Math.round(((rg.i - 1) / rg.n) * 100)}%` }} /></div>}
       </div>
 
       <div className="card tree">

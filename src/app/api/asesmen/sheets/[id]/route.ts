@@ -27,7 +27,7 @@ export const GET = guard(async (req: Request, ctx: Ctx) => {
 
 /** PATCH {program, answers?, scores?, regrade?, confirm?}: simpan jawaban hasil edit, nilai manual, nilai ulang AI, atau tandai sudah dicek. */
 export const PATCH = guard(async (req: Request, ctx: Ctx) => {
-  const b = (await req.json().catch(() => ({}))) as { program?: number; answers?: string[]; scores?: number[]; regrade?: boolean; confirm?: boolean; use?: "list" | "scan" };
+  const b = (await req.json().catch(() => ({}))) as { program?: number; answers?: string[]; scores?: number[]; regrade?: boolean; fresh?: boolean; confirm?: boolean; use?: "list" | "scan" };
   const p = await programOr404(b.program);
   if (!p) return fail("Program tidak ditemukan.", 404);
   let s = await sheetById(p.id, Number((await ctx.params).id));
@@ -85,7 +85,7 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
     // Excerpt buku TIDAK memakai jawaban murid (agar bahan penilaian sama setiap kali). Jawaban yang tak berubah dikunci skornya bila acuannya sama.
     const sameBook = !!s.grade && s.book_id === (body ? bk!.id : null);
     // pembanding = jawaban yang DIPAKAI saat penilaian terakhir (basis), bukan jawaban tersimpan sekarang (yang sudah berisi koreksi). Tanpa basis (data lama) tidak ada skor yang dikunci.
-    const prev = sameBook ? { answers: s.grade!.basis ?? [], butir: s.grade!.butir } : null;
+    const prev = sameBook && !b.fresh ? { answers: s.grade!.basis ?? [], butir: s.grade!.butir } : null;
     const r = await assessAnswers(s.level, s.title, toKeys(s.questions, s.ocr?.ref), answers, body ? pickExcerpts(body, s.questions, [], 45000) : null, prev, body);
     if (!r.ok) return fail(r.error, 502);
     grade = { ...r.a, total: total(r.a.butir), namaRead: s.ocr.nama, nisRead: s.ocr.nis, judulRead: s.ocr.judul, basis: answers };
