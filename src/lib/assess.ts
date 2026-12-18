@@ -9,7 +9,7 @@ export type Butir = { no: number; skor: 0 | 5 | 10; komentar: string; tahan: boo
 export type Aspek = { kuat: number[]; perbaikan: number[]; tahan: number[]; saran: string };
 export type AspekKey = "tata_bahasa" | "substansi" | "berpikir_kritis";
 export type Assessment = { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number };
-export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string; ringkasan?: string };
+export type GradeStored = Assessment & { namaRead?: string; nisRead?: string; judulRead?: string; ringkasan?: string; basis?: string[] };
 export type Key = { no: number; question: string; ref?: string };
 
 export const ASPEK_LABEL: Record<AspekKey, string> = { substansi: "Substansi", tata_bahasa: "Tata bahasa", berpikir_kritis: "Berpikir mandiri" };

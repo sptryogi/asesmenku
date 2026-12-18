@@ -83,11 +83,12 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
       note = `${old}${warn} Teks buku "${s.title}" belum ada di Pustaka; AI memakai pengetahuannya sendiri.${near.length ? ` Judul terdekat di Pustaka: ${near.map((x) => `"${x}"`).join(", ")} — samakan judulnya bila itu bukunya.` : ""}`.trim();
     }
     // Excerpt buku TIDAK memakai jawaban murid (agar bahan penilaian sama setiap kali). Jawaban yang tak berubah dikunci skornya bila acuannya sama.
-    const sameBook = !!s.grade && !!s.answers && s.book_id === (body ? bk!.id : null);
-    const prev = sameBook ? { answers: s.answers!, butir: s.grade!.butir } : null;
+    const sameBook = !!s.grade && s.book_id === (body ? bk!.id : null);
+    // pembanding = jawaban yang DIPAKAI saat penilaian terakhir (basis), bukan jawaban tersimpan sekarang (yang sudah berisi koreksi). Tanpa basis (data lama) tidak ada skor yang dikunci.
+    const prev = sameBook ? { answers: s.grade!.basis ?? [], butir: s.grade!.butir } : null;
     const r = await assessAnswers(s.level, s.title, toKeys(s.questions, s.ocr?.ref), answers, body ? pickExcerpts(body, s.questions, [], 45000) : null, prev, body);
     if (!r.ok) return fail(r.error, 502);
-    grade = { ...r.a, total: total(r.a.butir), namaRead: s.ocr.nama, nisRead: s.ocr.nis, judulRead: s.ocr.judul };
+    grade = { ...r.a, total: total(r.a.butir), namaRead: s.ocr.nama, nisRead: s.ocr.nis, judulRead: s.ocr.judul, basis: answers };
     if (r.unverified.length) note = `${note ?? ""} Kutipan buku belum terverifikasi untuk nomor ${r.unverified.join(", ")}; periksa kunci jawabannya di tab Penilaian.`.trim();
     status = "dinilai";
   } else if (Array.isArray(b.scores) && b.scores.length === 10) {
