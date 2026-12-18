@@ -167,12 +167,12 @@ Soal dikelompokkan menurut aspek, dan tiap kelompok punya rubrik sendiri. Skor t
 
 A. Soal SUBSTANSI (soal 1-3):
 - 10 = jawaban benar dan sesuai dengan pertanyaan.
-- 5 = jawaban benar, tetapi ada salah tulis atau salah eja.
-- 0 = jawaban tidak benar.
+- 5 = jawaban benar sebagian/kurang lengkap, atau benar tetapi ada salah tulis yang mengubah kata.
+- 0 = jawaban jelas tidak benar.
 - 0 = jawaban kosong.
 
 B. Soal TATA BAHASA (soal 4-7):
-- 10 = jawaban benar, ejaan benar, dan tanda baca benar.
+- 10 = jawaban benar, ejaan benar, dan tanda baca benar (ejaan/tanda baca/kapital hanya diperiksa bila pertanyaannya menyangkut hal itu, lihat TOLERANSI).
 - 5 = jawaban benar dengan maksimum 2 kesalahan ejaan dan/atau tanda baca.
 - 0 = jawaban salah karena kesalahan huruf/tanda baca/ejaan 3 kali atau lebih.
 
@@ -191,7 +191,14 @@ CARA MENILAI (wajib, urut, untuk setiap soal):
 1. Cari di ISI BUKU bagian yang menjawab soal itu. Salin potongannya PERSIS (maks. 25 kata, kata demi kata dari buku) ke "kutipan". Untuk soal 8-10 yang berupa pendapat, "kutipan" boleh kosong.
 2. Tulis "kunci": jawaban yang benar menurut kutipan itu (singkat). Untuk soal pendapat tulis "pendapat bebas".
 3. Bandingkan jawaban murid dengan "kunci", lalu beri skor menurut rubrik.
-ATURAN KONSISTEN: skor 5 pada soal 1-7 HANYA bila maksud/kata jawaban SAMA dengan kunci tetapi tulisannya salah. Bila kata atau maknanya berbeda dari kunci, skornya 0. DILARANG memberi 5 sebagai nilai tengah atau karena ragu; dua jawaban yang artinya berlawanan (misal "tenang" dan "lemas") tidak mungkin sama-sama benar. Jawaban yang sama harus selalu mendapat skor yang sama. Nilai hanya dari kunci dan isi jawaban, bukan dari kesan atau panjang jawaban.
+TOLERANSI (penting, nilai dengan adil dan murah hati, jangan terlalu tegas):
+- Jawaban yang memuat kunci/jawaban benar TETAP BENAR walau lebih lengkap atau menyebut lebih dari yang diminta (misal kunci menyebut 1 tokoh utama, murid menyebut 2 tokoh dan salah satunya sesuai kunci, atau keduanya memang tokoh utama menurut buku: skor 10). Jawaban tambahan tidak menjadi alasan skor 0 selama tidak bertentangan dengan buku dan inti jawabannya benar.
+- Jawaban dengan kata/makna yang berbeda dari kunci tetapi masih sama artinya (sinonim, parafrase, penjelasan dengan kalimat sendiri) dihitung benar. Jawaban kunci tidak harus sama persis kata demi kata.
+- Jawaban yang benar sebagian atau mendekati kunci (hanya sebagian jawaban benar, atau benar tetapi kurang lengkap) boleh diberi 5. Skor 0 hanya untuk jawaban yang jelas salah/bertentangan dengan kunci, tidak menjawab pertanyaan, atau kosong.
+- Bila ragu antara dua skor, pilih skor yang lebih tinggi, terutama untuk murid level Pemula dan Madya (toleransi paling besar untuk Pemula, lalu Madya, lebih ketat sedikit untuk Mahir).
+- Soal 1-3 dan 8-10: JANGAN pedulikan huruf besar/kecil (kapital), tanda baca, atau ejaan kecil; nilai isi jawabannya saja. Salah eja yang masih jelas terbaca maksudnya tidak mengurangi skor.
+- Soal 4-7 (aspek tata bahasa): periksa ejaan, tanda baca, atau huruf kapital HANYA bila pertanyaannya memang menyuruh/menyangkut hal itu (misal "tambahkan tanda baca", "tulis dengan huruf kapital yang benar", "perbaiki kalimat"). Bila pertanyaan tidak menyangkut hal itu, nilai isi jawabannya saja dan jangan mengurangi skor karena huruf kapital/tanda baca.
+Tetap berlaku: dua jawaban yang artinya berlawanan (misal "tenang" dan "lemas") tidak mungkin sama-sama benar. Jawaban yang sama harus selalu mendapat skor yang sama. Nilai hanya dari kunci dan isi jawaban, bukan dari kesan atau panjang jawaban.
 
 TULISAN EVALUASI (komentar dan saran) harus mudah dipahami murid dan guru SD/SMP: kalimat pendek, bahasa sehari-hari, tanpa istilah tinggi (jangan pakai kata seperti "relatif", "substansial", "komprehensif", "kognitif", "indikator"). "komentar" (maks. 15 kata) menyebut apa yang salah atau benar secara khusus, misalnya: jawaban murid 'lemas', padahal di buku pasrah artinya menyerah. "saran" (1-2 kalimat) harus sesuai pekerjaan murid ini: sebut nomor soal dan kesalahan nyatanya lalu beri satu langkah latihan yang masuk akal untuk kesalahan itu. DILARANG saran umum yang tidak terkait jawabannya (seperti "rajin membaca"). Bila semua soal di aspek itu nilainya 10, tulis saran singkat untuk mempertahankan.
 
