@@ -1,14 +1,17 @@
 // Berkas hasil asesmen per murid: 4 docx (transkrip OCR, jawaban editable, penilaian pulpen merah, evaluasi) + 1 PDF ringkas.
 import { AlignmentType, BorderStyle, Document, ImageRun, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { ASPEK_LABEL, ASPEK_MAX, ASPEK_ORDER, aspekRaw, catatan, ringkasanFallback, type AspekKey, type GradeStored, type Key } from "./assess";
+import { ASPEK_LABEL, ASPEK_MAX, ASPEK_ORDER, aspekRaw, catatan, ringkasanFallback, saranGuruFallback, type AspekKey, type GradeStored, type Key } from "./assess";
 import { LOGO_PNG_B64 } from "./logo";
 import type { SheetFull } from "./store";
 
 export type DocInput = {
   name: string; nis: string; kelas: string; level: string; title: string; week: number; date: string; school: string; period: string;
   keys: Key[]; ocrAnswers: string[]; answers: string[]; grade: GradeStored; sumber: "buku" | "ai"; correctedBy?: string | null;
+  /** Riwayat asesmen (laporan akhir program): satu baris per buku yang dikerjakan. */
+  history?: HistRow[];
 };
+export type HistRow = { tanggal: string; buku: string; level: string; sub: number; tb: number; bm: number; nilai: number };
 
 const RED = "D00000";
 
@@ -64,12 +67,15 @@ export const docPenilaian = (i: DocInput) =>
     ...qa(i, i.answers, true),
   ]);
 
-export const ringkasanOf = (i: DocInput): string => i.grade.ringkasan?.trim() || ringkasanFallback(i.name, i.grade);
+// Ringkasan lama (4-6 kalimat, tanpa saran guru) tidak dipakai lagi; dibuat ulang saat dinilai ulang. Sementara dipakai versi singkat dari skor.
+export const ringkasanOf = (i: DocInput): string => (i.grade.saranGuru && i.grade.ringkasan?.trim()) || ringkasanFallback(i.name, i.grade);
+export const saranOf = (i: DocInput): string => i.grade.saranGuru?.trim() || saranGuruFallback(i.name, i.grade);
 
 export function evaluasiLines(i: DocInput): { label: string; text: string }[] {
   const tahan = [...new Set(i.grade.butir.filter((b) => b.tahan).map((b) => b.no))];
   return [
     { label: "Ringkasan hasil", text: ringkasanOf(i) },
+    { label: "Saran untuk guru", text: saranOf(i) },
     { label: "Catatan pembacaan dan acuan", text: catatan({ registered: i.name, nama: i.grade.namaRead ?? "", tahan, sumber: i.sumber }).join(" ") },
   ];
 }
@@ -103,10 +109,14 @@ export function docEvaluasi(i: DocInput): Promise<Buffer> {
         new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: infoRows }),
         p("", { after: 200 }),
         h2("Nilai"),
+        p(`Judul buku: ${i.title}`, { color: "5B6B7B", size: 21, after: 100 }),
         new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [boxes] }),
         p("", { after: 200 }),
         h2("Ringkasan hasil"),
         new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [new TableRow({ children: [cell([p(ringkasanOf(i), { size: 22, after: 0 })], { w: 100, fill: "E8F5EC" })] })] }),
+        p("", { after: 200 }),
+        h2("Saran untuk guru"),
+        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [new TableRow({ children: [cell([p(saranOf(i), { size: 22, after: 0 })], { w: 100, fill: "FFF7E6" })] })] }),
       ],
     }],
   }));
@@ -129,11 +139,12 @@ export type ScanImg = { bytes: Uint8Array; type: string };
 const hex = (h: string) => rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4), 16) / 255);
 
 /** Satu halaman Lembar Evaluasi (template Hasil Asesmen). pageNo = [halaman, total] untuk PDF gabungan, null untuk PDF per murid. */
-async function drawEvaluasi(pdf: PDFDocument, page: PDFPage, i: DocInput, pageNo: [number, number] | null): Promise<void> {
+async function drawEvaluasi(pdf: PDFDocument, page0: PDFPage, i: DocInput, pageNo: [number, number] | null): Promise<void> {
   const font = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const logo = await pdf.embedPng(Buffer.from(LOGO_PNG_B64, "base64"));
   const W = 595.28, H = 841.89, M = 50, CW = W - 2 * M;
   const navy = hex(NAVY), grey = rgb(0.42, 0.48, 0.54), line = hex("D5DEE8");
+  let page = page0;
   let y = H - M;
   page.drawImage(logo, { x: M, y: y - 58, width: 44, height: 58 });
   y -= 58 + 34;
@@ -157,32 +168,78 @@ async function drawEvaluasi(pdf: PDFDocument, page: PDFPage, i: DocInput, pageNo
   });
   y -= 26;
   page.drawText("Nilai", { x: M, y, size: 15, font: bold, color: navy });
-  y -= 14;
-  const bw = (CW - 3 * 8) / 4, bh = 92;
+  y -= 15;
+  {
+    let tt = ascii(`Judul buku: ${i.title}`);
+    while (tt.length > 3 && font.widthOfTextAtSize(tt, 10.5) > CW) tt = tt.slice(0, -2);
+    page.drawText(tt, { x: M, y, size: 10.5, font, color: grey });
+  }
+  y -= 12;
+  const hist = i.history && i.history.length ? i.history : null;
+  const bw = (CW - 3 * 8) / 4, bh = hist ? 74 : 92;
   BOXES.forEach((b, n) => {
     const x = M + n * (bw + 8);
     page.drawRectangle({ x, y: y - bh, width: bw, height: bh, color: hex(b.fill), borderColor: line, borderWidth: 0.8 });
     const lw = bold.widthOfTextAtSize(b.label, 8.5);
-    page.drawText(b.label, { x: x + (bw - lw) / 2, y: y - 22, size: 8.5, font: bold, color: grey });
-    const v = String(nilaiOf(i, b.k)), vw = bold.widthOfTextAtSize(v, 32);
-    page.drawText(v, { x: x + (bw - vw) / 2, y: y - 60, size: 32, font: bold, color: navy });
+    page.drawText(b.label, { x: x + (bw - lw) / 2, y: y - 20, size: 8.5, font: bold, color: grey });
+    const v = String(nilaiOf(i, b.k)), vw = bold.widthOfTextAtSize(v, hist ? 26 : 32);
+    page.drawText(v, { x: x + (bw - vw) / 2, y: y - (hist ? 49 : 60), size: hist ? 26 : 32, font: bold, color: navy });
     const mx = `dari ${b.max}`, mw = font.widthOfTextAtSize(mx, 8);
-    page.drawText(mx, { x: x + (bw - mw) / 2, y: y - 79, size: 8, font, color: grey });
+    page.drawText(mx, { x: x + (bw - mw) / 2, y: y - (hist ? 64 : 79), size: 8, font, color: grey });
   });
-  y -= bh + 30;
-  page.drawText("Ringkasan hasil", { x: M, y, size: 15, font: bold, color: navy });
-  y -= 12;
-  const words = ascii(ringkasanOf(i)).split(/\s+/).filter(Boolean), lines: string[] = [];
-  let cur = "";
-  for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (font.widthOfTextAtSize(t, 10.5) > CW - 32 && cur) { lines.push(cur); cur = w; } else cur = t; }
-  if (cur) lines.push(cur);
-  const lh = 15.5, bhh = lines.length * lh + 26;
-  page.drawRectangle({ x: M, y: y - bhh, width: CW, height: bhh, color: hex("E8F5EC"), borderColor: hex("2E8B57"), borderWidth: 0.9 });
-  lines.forEach((ln, n) => page.drawText(ln, { x: M + 16, y: y - 20 - n * lh, size: 10.5, font, color: rgb(0.1, 0.1, 0.1) }));
-  page.drawLine({ start: { x: M, y: 38 }, end: { x: W - M, y: 38 }, thickness: 0.6, color: line });
-  page.drawText("Dian Rakyat - Hasil Asesmen", { x: M, y: 24, size: 8, font, color: grey });
-  if (pageNo) { const t = `Halaman ${pageNo[0]} dari ${pageNo[1]}`; page.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 8), y: 24, size: 8, font, color: grey }); }
+  y -= bh + 22;
+
+  const foot = (pg: PDFPage) => {
+    pg.drawLine({ start: { x: M, y: 38 }, end: { x: W - M, y: 38 }, thickness: 0.6, color: line });
+    pg.drawText("Dian Rakyat - Hasil Asesmen", { x: M, y: 24, size: 8, font, color: grey });
+    if (pageNo) { const t = `Halaman ${pageNo[0]} dari ${pageNo[1]}`; pg.drawText(t, { x: W - M - font.widthOfTextAtSize(t, 8), y: 24, size: 8, font, color: grey }); }
+  };
+  const need = (h: number) => { if (y - h < 50) { foot(page); page = pdf.addPage([W, H]); y = H - M; } };
+
+  // riwayat asesmen (laporan akhir program): tepat setelah kotak nilai
+  if (hist) {
+    need(60);
+    page.drawText("Riwayat asesmen", { x: M, y, size: 13, font: bold, color: navy });
+    y -= 8;
+    const cols = [0.14, 0.27, 0.13, 0.14, 0.19, 0.13].map((f) => f * CW);
+    const head = ["Tanggal", "Buku / tingkat", "Substansi", "Tata bahasa", "Berpikir mandiri", "Rata-rata"];
+    const row = (cells: string[], isHead: boolean) => {
+      need(18);
+      let x = M;
+      page.drawRectangle({ x: M, y: y - 17, width: CW, height: 17, color: isHead ? hex("E8F0FA") : undefined, borderColor: line, borderWidth: 0.5 });
+      cells.forEach((t, ci) => {
+        const f = isHead ? bold : font, size = 8;
+        let txt = ascii(t); while (txt.length > 3 && f.widthOfTextAtSize(txt, size) > cols[ci] - 8) txt = txt.slice(0, -2);
+        page.drawText(txt, { x: x + 4, y: y - 12, size, font: f, color: rgb(0.1, 0.1, 0.1) });
+        x += cols[ci];
+      });
+      y -= 17;
+    };
+    row(head, true);
+    for (const h of hist) row([h.tanggal, `${h.buku} (${h.level})`, `${h.sub}/30`, `${h.tb}/40`, `${h.bm}/30`, String(h.nilai)], false);
+    y -= 30;
+  }
+
+  const box = (title: string, text: string, fill: string, border: string) => {
+    const words = ascii(text).split(/\s+/).filter(Boolean), lines: string[] = [];
+    let cur = "";
+    for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (font.widthOfTextAtSize(t, 10.5) > CW - 32 && cur) { lines.push(cur); cur = w; } else cur = t; }
+    if (cur) lines.push(cur);
+    const lh = 15.5, bhh = lines.length * lh + 20;
+    need(bhh + 30);
+    page.drawText(title, { x: M, y, size: 15, font: bold, color: navy });
+    y -= 12;
+    page.drawRectangle({ x: M, y: y - bhh, width: CW, height: bhh, color: hex(fill), borderColor: hex(border), borderWidth: 0.9 });
+    lines.forEach((ln, n) => page.drawText(ln, { x: M + 16, y: y - 20 - n * lh + 4, size: 10.5, font, color: rgb(0.1, 0.1, 0.1) }));
+    y -= bhh + 22;
+  };
+  box("Ringkasan hasil", ringkasanOf(i), "E8F5EC", "2E8B57");
+  box("Saran untuk guru", saranOf(i), "FFF7E6", "D9A21B");
+  foot(page);
 }
+
+/** Tambahkan lembar evaluasi satu murid (1 halaman, atau lebih bila riwayatnya panjang) ke PDF yang sedang dibuat. */
+export const addEvaluasiPage = (pdf: PDFDocument, i: DocInput) => drawEvaluasi(pdf, pdf.addPage([595.28, 841.89]), i, null);
 
 /** PDF berisi lembar evaluasi semua murid (satu halaman per murid). */
 export async function buildEvaluasiPdf(list: DocInput[]): Promise<Uint8Array> {
@@ -272,19 +329,20 @@ export function toReadInput(s: SheetFull): DocInput | null {
   if (!s.ocr) return null;
   return { ...toDocInput({ ...s, grade: NO_GRADE })!, grade: NO_GRADE };
 }
+/** Tanggal id-ID dari timestamp database; tidak pernah "Invalid Date". */
+export const fmtDate = (v: string | null | undefined, month: "short" | "long"): string => {
+  let t = String(v ?? "").trim().replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
+  if (!/[zZ]$|[+-]\d\d:?\d\d$/.test(t)) t += "Z";
+  let d = new Date(t);
+  if (Number.isNaN(d.getTime())) d = new Date();
+  return d.toLocaleDateString("id-ID", { day: "numeric", month, year: "numeric", timeZone: "Asia/Jakarta" });
+};
 export function toDocInput(s: SheetFull): DocInput | null {
   if (!s.grade || !s.ocr) return null;
-  const fmt = (v: string | null | undefined, month: "short" | "long") => {
-    let t = String(v ?? "").trim().replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00");
-    if (!/[zZ]$|[+-]\d\d:?\d\d$/.test(t)) t += "Z";
-    let d = new Date(t);
-    if (Number.isNaN(d.getTime())) d = new Date(); // tidak pernah menampilkan "Invalid Date"
-    return d.toLocaleDateString("id-ID", { day: "numeric", month, year: "numeric", timeZone: "Asia/Jakarta" });
-  };
   return {
     name: s.name, nis: s.nis, kelas: s.kelas, level: s.level, title: s.title || "-", week: s.week,
-    date: fmt(s.updated_at, "short"),
-    school: s.program_name, period: fmt(s.created_at, "long"),
+    date: fmtDate(s.updated_at, "short"),
+    school: s.program_name, period: fmtDate(s.created_at, "long"),
     keys: s.questions.map((question, idx) => ({ no: idx + 1, question })), ocrAnswers: s.ocr.jawaban, answers: s.answers ?? s.ocr.jawaban, grade: s.grade, sumber: s.source, correctedBy: s.corrected_by,
   };
 }

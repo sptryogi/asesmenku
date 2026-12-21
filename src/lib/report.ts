@@ -1,7 +1,7 @@
 // Report PDF: mingguan (ringkasan + tiap murid 5 halaman), akumulasi (progress), dan akhir program.
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { ASPEK_LABEL, ASPEK_ORDER, aspekScore, catatan, nameOk, type AspekKey } from "./assess";
-import { ascii, buildPdf, toDocInput } from "./docs";
+import { ASPEK_LABEL, ASPEK_ORDER, ASPEK_SOAL, aspekRaw, aspekScore, catatan, nameOk, type AspekKey } from "./assess";
+import { addEvaluasiPage, ascii, buildPdf, fmtDate, toDocInput, type DocInput } from "./docs";
 import { bookBody, evidenceTokens, scanOf, sheetsOfWeek, type SheetFull } from "./store";
 
 export type ReportKind = "minggu" | "akumulasi" | "akhir";
@@ -21,7 +21,7 @@ function trend(vals: number[]): { label: string; diff: number | null } {
   return { label: diff >= 5 ? "naik" : diff <= -5 ? "turun" : "stabil", diff };
 }
 
-class Doc {
+export class Doc {
   pdf!: PDFDocument; font!: PDFFont; bold!: PDFFont; page!: PDFPage; y = 0; foot = ""; first = 0;
   static async make(foot: string) { const d = new Doc(); d.pdf = await PDFDocument.create(); d.font = await d.pdf.embedFont(StandardFonts.Helvetica); d.bold = await d.pdf.embedFont(StandardFonts.HelveticaBold); d.foot = foot; d.add(); return d; }
   add() { this.page = this.pdf.addPage([W, H]); this.y = H - M; }
@@ -120,6 +120,71 @@ class Doc {
 const sheetOk = (s: SheetFull) => !!s.grade && s.score !== null;
 const aspV = (s: SheetFull, k: AspekKey) => (s.grade ? aspekScore(s.grade.butir, k) : null);
 
+const pearson = (x: number[], y: number[]): number | null => {
+  const n = x.length;
+  if (n < 5) return null;
+  const mx = x.reduce((a, b) => a + b, 0) / n, my = y.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { sxy += (x[i] - mx) * (y[i] - my); sxx += (x[i] - mx) ** 2; syy += (y[i] - my) ** 2; }
+  return sxx && syy ? Math.round((sxy / Math.sqrt(sxx * syy)) * 100) / 100 : null;
+};
+const pct = (n: number, t: number) => (t ? `${Math.round((n / t) * 100)}%` : "-");
+
+/** Analisis nilai per aspek: per kelas, per level, keterkaitan antaraspek, dan pola jawaban (lengkap/sebagian/salah) per aspek. */
+export function analisis(d: Doc, flat: SheetFull[], list: Stu[]) {
+  const avgOf = (ss: SheetFull[], k: AspekKey) => mean(ss.map((s) => aspV(s, k)).filter((v): v is number => v !== null));
+  const grp = (key: (s: SheetFull) => string, label: string, order?: string[]) => {
+    const keys = [...new Set(flat.map(key))].sort((p, q) => (order ? order.indexOf(p) - order.indexOf(q) : p.localeCompare(q, "id", { numeric: true })));
+    const rows = keys.map((g) => {
+      const ss = flat.filter((s) => key(s) === g);
+      return { g, ss, n: new Set(ss.map((s) => s.student_id)).size, v: ASPEK_ORDER.map((k) => avgOf(ss, k)), t: mean(ss.map((s) => s.score as number)) };
+    });
+    d.h2(label);
+    d.table([label.split(" ").pop() as string, "Murid", "Substansi", "Tata bahasa", "Berpikir mandiri", "Rata-rata"], [120, 56, 76, 76, 96, 70], rows.map((r) => [r.g || "-", String(r.n), ...r.v.map(show), show(r.t)]));
+    return rows;
+  };
+  d.add();
+  d.h1("Analisis Nilai per Aspek", "Nilai aspek skala 0-100 (rata-rata seluruh lembar dalam periode).");
+  const kel = grp((s) => s.kelas || "-", "Analisis per Kelas");
+  const lev = grp((s) => s.level, "Analisis per Level", ["Pemula", "Madya", "Mahir"]);
+  const lines: string[] = [];
+  const best = (rows: { g: string; t: number | null }[], w: string) => { const r = rows.filter((x) => x.t !== null).sort((p, q) => (q.t as number) - (p.t as number)); if (r.length >= 2) lines.push(`${w} tertinggi: ${r[0].g} (${r[0].t}); terendah: ${r[r.length - 1].g} (${r[r.length - 1].t}).`); };
+  best(kel, "Rata-rata kelas"); best(lev, "Rata-rata level");
+  for (const r of lev) { const vs = ASPEK_ORDER.map((k, i) => ({ k, v: r.v[i] })).filter((x) => x.v !== null).sort((p, q) => (p.v as number) - (q.v as number)); if (vs.length) lines.push(`Level ${r.g}: paling lemah di ${ASPEK_LABEL[vs[0].k]} (${vs[0].v}), paling kuat di ${ASPEK_LABEL[vs[vs.length - 1].k]} (${vs[vs.length - 1].v}).`); }
+  d.h2("Keterkaitan antaraspek");
+  const per = list.map((x) => { const ss = [...x.by.values()]; return ASPEK_ORDER.map((k) => avgOf(ss, k)); }).filter((v) => v.every((z) => z !== null)) as number[][];
+  const rel: string[] = [];
+  for (let a = 0; a < 3; a++) for (let b = a + 1; b < 3; b++) {
+    const r = pearson(per.map((v) => v[a]), per.map((v) => v[b]));
+    if (r === null) continue;
+    const m = Math.abs(r), kuat = m >= 0.6 ? "kuat" : m >= 0.3 ? "sedang" : "lemah";
+    rel.push(`${ASPEK_LABEL[ASPEK_ORDER[a]]} dan ${ASPEK_LABEL[ASPEK_ORDER[b]]}: keterkaitan ${kuat}${m >= 0.3 ? (r > 0 ? " (murid yang kuat di satu aspek cenderung kuat di aspek lainnya)" : " (murid yang kuat di satu aspek cenderung lebih lemah di aspek lainnya)") : " (kedua aspek berjalan hampir terpisah)"}, r = ${r}.`);
+  }
+  if (!rel.length) d.text("Data murid belum cukup (minimal 5 murid) untuk menghitung keterkaitan antaraspek.", { size: 9.5, color: grey });
+  for (const t of [...rel, ...lines]) d.text(`- ${t}`, { size: 9.5, gap: 3 });
+
+  // pola jawaban per butir
+  d.h2("Pola jawaban per aspek");
+  const cnt = (k: AspekKey) => { const c = [0, 0, 0]; for (const s of flat) for (const b of s.grade!.butir) if (ASPEK_SOAL[k].includes(b.no)) c[b.skor === 10 ? 0 : b.skor === 5 ? 1 : 2]++; return c; };
+  const LBL: Record<AspekKey, [string, string, string]> = {
+    substansi: ["Jawaban benar dan lengkap", "Benar tetapi ada salah tulis / kurang lengkap", "Jawaban salah atau kosong"],
+    tata_bahasa: ["Benar, ejaan dan tanda baca tepat", "Benar dengan 1-2 kesalahan ejaan/tanda baca", "Salah 3 kali atau lebih"],
+    berpikir_kritis: ["Menjawab dan disertai alasan/penjelasan", "Menjawab tetapi tanpa penjelasan", "Tidak menjawab substansi / kosong"],
+  };
+  const rows: string[][] = [];
+  const sum: string[] = [];
+  for (const k of ASPEK_ORDER) {
+    const c = cnt(k), t = c[0] + c[1] + c[2];
+    LBL[k].forEach((l, i) => rows.push([i === 0 ? ASPEK_LABEL[k] : "", l, String(c[i]), pct(c[i], t)]));
+    sum.push(k === "substansi" ? `Substansi: ${pct(c[0], t)} jawaban benar dan lengkap, ${pct(c[2], t)} salah atau kosong.`
+      : k === "tata_bahasa" ? `Tata bahasa: ${pct(c[0], t)} jawaban tanpa kesalahan, ${pct(c[1], t)} dengan 1-2 kesalahan, ${pct(c[2], t)} dengan 3 kesalahan atau lebih.`
+      : `Berpikir mandiri: ${pct(c[0], t)} jawaban disertai alasan, ${pct(c[1], t)} hanya jawaban tanpa penjelasan, ${pct(c[2], t)} tidak menjawab.`);
+  }
+  d.table(["Aspek", "Pola jawaban", "Butir", "Persen"], [96, 262, 50, 60], rows);
+  d.text("Satu butir = satu soal pada satu lembar. Soal substansi 1-3, tata bahasa 4-7, berpikir mandiri 8-10.", { size: 8.5, color: grey, gap: 6 });
+  for (const t of sum) d.text(`- ${t}`, { size: 9.5, gap: 3 });
+}
+
 export async function buildReport(a: { programId: number; programName: string; from: number; to: number; kind: ReportKind; asli: boolean; level?: string }): Promise<Uint8Array | null> {
   const weeks = Array.from({ length: a.to - a.from + 1 }, (_, i) => a.from + i);
   const all: SheetFull[][] = [];
@@ -216,6 +281,7 @@ export async function buildReport(a: { programId: number; programName: string; f
     d.h2("Ringkasan per murid");
     const sum = list.map((x) => { const v = nz(scoreOf(x)); return { x, v, avg: mean(v), t: trend(v) }; });
     d.table(["NIS", "Nama", "Level", "Rata2", "Terakhir", "Terbaik", "Tren"], [58, 170, 50, 48, 52, 52, 60], sum.map(({ x, v, avg, t }) => [x.nis, x.name, x.level, show(avg), show(v[v.length - 1]), show(v.length ? Math.max(...v) : null), t.label]));
+    if (a.kind === "akhir") analisis(d, flat, list);
     if (a.kind === "akhir") {
       const ranked = sum.filter((s) => s.avg !== null).sort((p, q) => (q.avg as number) - (p.avg as number));
       const imp = sum.filter((s) => s.t.diff !== null).sort((p, q) => (q.t.diff as number) - (p.t.diff as number));
@@ -231,8 +297,8 @@ export async function buildReport(a: { programId: number; programName: string; f
       d.h2("Perlu pendampingan (rata-rata terendah)");
       d.table(["Nama", "Level", "Rata2", "Tren"], [220, 80, 70, 80], ranked.slice(-5).reverse().map((s) => [s.x.name, s.x.level, show(s.avg), s.t.label]));
     }
-    // detail per murid
-    for (const { x, v, avg, t } of sum) {
+    // detail per murid (akumulasi); laporan akhir memakai lembar evaluasi di bagian akhir
+    if (a.kind !== "akhir") for (const { x, v, avg, t } of sum) {
       d.add();
       d.h1(x.name, `NIS ${x.nis}${x.kelas ? ` | Kelas ${x.kelas}` : ""} | Level ${x.level}`);
       const ss = weeks.map((w) => x.by.get(w)).filter((s): s is SheetFull => !!s);
@@ -245,6 +311,18 @@ export async function buildReport(a: { programId: number; programName: string; f
     }
   }
   d.footers();
+  if (a.kind === "akhir") {
+    // lembar evaluasi tiap murid: sama seperti evaluasi harian (nilai & catatan dari asesmen terbaru) + riwayat asesmen
+    for (const x of list) {
+      const ss = weeks.map((w) => x.by.get(w)).filter((z): z is SheetFull => !!z);
+      const last = ss[ss.length - 1];
+      const di = toDocInput(last);
+      if (!di) continue;
+      const history: DocInput["history"] = ss.map((z) => ({ tanggal: fmtDate(z.created_at, "short"), buku: z.title || "-", level: z.level, sub: aspekRaw(z.grade!.butir, "substansi"), tb: aspekRaw(z.grade!.butir, "tata_bahasa"), bm: aspekRaw(z.grade!.butir, "berpikir_kritis"), nilai: z.grade!.total }));
+      await addEvaluasiPage(d.pdf, { ...di, history });
+    }
+    return d.pdf.save();
+  }
   if (a.kind !== "minggu") return d.pdf.save();
 
   // mingguan: tempel lembar lengkap (4-5 halaman) tiap murid
