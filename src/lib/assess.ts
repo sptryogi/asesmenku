@@ -29,7 +29,7 @@ export const aspekRaw = (butir: { no: number; skor: number }[], k: AspekKey): nu
 export type Kategori = "baik" | "berkembang" | "perhatian";
 /** Rentang kategori sesuai pedoman ringkasan: baik / berkembang / perlu perhatian. */
 export function kategori(k: AspekKey | "total", v: number): Kategori {
-  const t = k === "substansi" ? [25, 15] : k === "tata_bahasa" ? [30, 15] : k === "berpikir_kritis" ? [20, 15] : [80, 50];
+  const t = k === "substansi" ? [25, 15] : k === "tata_bahasa" ? [30, 15] : k === "berpikir_kritis" ? [25, 15] : [80, 50];
   return v >= t[0] ? "baik" : v >= t[1] ? "berkembang" : "perhatian";
 }
 export const KAT_LABEL: Record<Kategori, string> = { baik: "Sangat baik", berkembang: "Berkembang", perhatian: "Perlu perhatian" };
@@ -325,49 +325,57 @@ function kuatLemah(g: { butir: Butir[] }) {
   return { kuat: r.reduce((m, x) => (x.v > m.v ? x : m), r[0]).k, lemah: r.reduce((m, x) => (x.v < m.v ? x : m), r[0]).k };
 }
 
-/** Ringkasan cadangan (tanpa AI): kesimpulan singkat, 2 kalimat. */
+/** Ringkasan cadangan (tanpa AI): kesimpulan tegas tanpa angka, 2 kalimat. */
 export function ringkasanFallback(nama: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
   const n = firstName(nama);
   const kg = kategori("total", g.total);
   const { kuat, lemah } = kuatLemah(g);
-  const sama = pctAsp(g, kuat) === pctAsp(g, lemah);
-  const s1 = sama ? `${n} memperoleh nilai akhir ${g.total} dari 100 (${KAT_LOW[kg]}).` : `${n} memperoleh nilai akhir ${g.total} dari 100 (${KAT_LOW[kg]}), dengan ${ASPEK_LABEL[kuat].toLowerCase()} sebagai aspek terkuat (${aspekRaw(g.butir, kuat)}/${ASPEK_MAX[kuat]}).`;
-  const kl = kategori(lemah, aspekRaw(g.butir, lemah));
-  const s2 = kl === "baik" ? `Ketiga aspek sudah baik sehingga cukup dipertahankan.` : `${ASPEK_LABEL[lemah]} masih ${KAT_LOW[kl]} (${aspekRaw(g.butir, lemah)}/${ASPEK_MAX[lemah]}) dan perlu menjadi fokus latihan berikutnya.`;
+  const kk = kategori(kuat, aspekRaw(g.butir, kuat)), kl = kategori(lemah, aspekRaw(g.butir, lemah));
+  const s1 = kg === "baik" ? `${n} menunjukkan hasil asesmen yang sangat baik.` : kg === "berkembang" ? `${n} menunjukkan hasil asesmen yang cukup baik dan masih berkembang.` : `${n} menunjukkan hasil asesmen yang masih perlu perhatian.`;
+  const s2 = kl === "baik" ? `Ketiga aspek sudah kuat dan perlu dipertahankan.`
+    : kuat === lemah || kk === kl ? `${ASPEK_LABEL[lemah]} dan aspek lainnya masih perlu terus dilatih.`
+    : `${ASPEK_LABEL[kuat]} sudah ${KAT_LOW[kk]}, tetapi ${ASPEK_LABEL[lemah].toLowerCase()} masih ${KAT_LOW[kl]}.`;
   return `${s1} ${s2}`;
 }
 
-/** Saran untuk guru cadangan (tanpa AI): 1 kalimat sesuai aspek terlemah. */
+/** Saran untuk guru cadangan (tanpa AI): 1 kalimat sesuai aspek terlemah, tanpa nomor soal. */
 export function saranGuruFallback(nama: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
   const n = firstName(nama);
   const { lemah } = kuatLemah(g);
-  if (kategori(lemah, aspekRaw(g.butir, lemah)) === "baik") return `Pertahankan capaian ${n} dengan bacaan yang lebih menantang, dan minta ${n} menjelaskan pendapatnya dengan alasan.`;
-  const no = nomor(g.aspek[lemah].perbaikan);
+  if (kategori(lemah, aspekRaw(g.butir, lemah)) === "baik") return `Pertahankan capaian ${n} dengan bacaan yang lebih menantang dan diskusi tentang isi bacaan.`;
   return lemah === "substansi"
-    ? `Minta ${n} membaca ulang bagian cerita yang ditanyakan sebelum menjawab${no}, lalu mencocokkan jawabannya dengan kalimat di buku.`
+    ? `Latih ${n} membaca bacaan dengan lebih cermat dan menjawab pertanyaan sesuai isi cerita, lalu cocokkan jawabannya dengan teks.`
     : lemah === "tata_bahasa"
-    ? `Latih ${n} memeriksa ejaan dan tanda baca${no} dengan menulis ulang jawabannya, satu kalimat setiap hari.`
-    : `Ajak ${n} menambahkan alasan dengan kata "karena" pada setiap pendapatnya${no} lewat tanya jawab singkat setelah membaca.`;
+    ? `Terangkan kepada ${n} penggunaan ejaan, huruf kapital, dan tanda baca yang benar, lalu latih menulis kalimat dan memeriksanya kembali.`
+    : `Ajak ${n} berdiskusi setelah membaca dan biasakan menyampaikan pendapat beserta alasannya.`;
 }
 
 /** Pecah kalimat sederhana (untuk memeriksa jumlah kalimat ringkasan). */
 export const sentences = (t: string): string[] => t.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[A-Z"'])/).filter((x) => x.trim());
 
-/** Prompt ringkasan hasil + saran untuk guru (masing-masing maksimal 2 kalimat majemuk). */
+/** Prompt ringkasan hasil + saran untuk guru (masing-masing maksimal 2 kalimat majemuk, tanpa angka skor / nomor soal). */
 export function ringkasanPrompt(nama: string, level: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
   const sub = aspekRaw(g.butir, "substansi"), tb = aspekRaw(g.butir, "tata_bahasa"), bm = aspekRaw(g.butir, "berpikir_kritis");
-  const det = ASPEK_ORDER.map((k) => `${ASPEK_LABEL[k]} (soal ${ASPEK_NOMOR[k]}): ` + g.butir.filter((b) => ASPEK_SOAL[k].includes(b.no)).map((b) => `no ${b.no} skor ${b.skor}/10${b.komentar ? ` (${b.komentar})` : ""}`).join("; ")).join("\n");
+  const L = (k: AspekKey | "total", v: number) => KAT_LABEL[kategori(k, v)];
+  const det = ASPEK_ORDER.map((k) => `${ASPEK_LABEL[k]}: ` + g.butir.filter((b) => ASPEK_SOAL[k].includes(b.no)).map((b) => `${b.skor === 10 ? "benar/lengkap" : b.skor === 5 ? "sebagian/ada kekurangan" : "salah/kosong"}${b.komentar ? ` (${b.komentar})` : ""}`).join("; ")).join("\n");
   return `Buat dua teks pendek untuk lembar hasil asesmen membaca seorang murid.
-Rentang nilai: Substansi (0-30): 25-30 sangat baik, 15-20 berkembang, 0-10 perlu perhatian. Tata bahasa (0-40): 30-40 sangat baik, 15-25 berkembang, 0-10 perlu perhatian. Berpikir mandiri (0-30): 20-30 sangat baik, 15-20 berkembang, 0-10 perlu perhatian. Nilai akhir (0-100): 80-100 sangat baik, 50-75 berkembang, 0-45 perlu perhatian.
 
-1. "ringkasan": KESIMPULAN hasil asesmen murid ini, MAKSIMAL 2 kalimat (boleh kalimat majemuk). Sebut nilai akhir/kategorinya, aspek yang kuat, dan aspek yang masih lemah.
-2. "saran_guru": SARAN UNTUK GURU, MAKSIMAL 2 kalimat (boleh kalimat majemuk), berupa langkah konkret sesuai kelemahan murid ini (sebut nomor soal atau jenis kesalahannya). Bila semua aspek sudah baik, beri saran pengayaan.
+Acuan kategori (sudah ditentukan, pakai apa adanya):
+1. Pemahaman substansi (0-30): 25-30 sangat baik; 15-20 berkembang atau sudah baik; 0-10 perlu perhatian.
+2. Tata bahasa (0-40): 30-40 sangat baik; 15-25 berkembang atau sudah baik; 0-10 perlu perhatian.
+3. Berpikir mandiri (0-30): 25-30 sangat baik; 15-20 berkembang; 0-10 perlu perhatian.
+4. Kesimpulan umum (0-100): 80-100 sangat baik; 50-75 berkembang atau cukup baik; 0-45 perlu perhatian.
 
-Aturan: tegas, jelas, lugas, tidak bertele-tele, tanpa kata bahasa tinggi, tidak menghakimi, hanya berdasarkan data di bawah (jangan menambah informasi). Gunakan nama murid.
+Kategori murid ini: Substansi = ${L("substansi", sub)}; Tata bahasa = ${L("tata_bahasa", tb)}; Berpikir mandiri = ${L("berpikir_kritis", bm)}; Kesimpulan umum = ${L("total", g.total)}.
+
+Tulis:
+1. "ringkasan": kesimpulan tegas tentang hasil asesmen murid ini, MAKSIMAL 2 kalimat (boleh kalimat majemuk). JANGAN menyebut angka skor atau nilai; cukup sebut kategorinya (sangat baik / berkembang / perlu perhatian) dan aspek mana yang kuat dan mana yang perlu ditingkatkan.
+2. "saran_guru": saran untuk guru, MAKSIMAL 2 kalimat (boleh kalimat majemuk). JANGAN menyebut nomor soal atau angka. Sebut langsung aspek yang perlu dikuatkan dan kegiatan yang perlu dilakukan guru, misalnya melatih membaca cermat, banyak berdiskusi tentang isi bacaan, melatih menjawab dengan alasan, atau menerangkan bagian tata bahasa tertentu (ejaan, huruf kapital, tanda baca, imbuhan, kalimat efektif) sesuai kesalahan murid. Bila semua aspek sudah sangat baik, beri saran pengayaan.
+
+Aturan: kalimat tegas, jelas, lugas, tidak bertele-tele, tanpa kata bahasa tinggi, tidak menghakimi, hanya berdasarkan data di bawah (jangan menambah informasi). Gunakan nama murid pada ringkasan.
 
 DATA ASESMEN
 Nama murid: ${firstName(nama)} (level ${level})
-Substansi: ${sub}/30. Tata bahasa: ${tb}/40. Berpikir mandiri: ${bm}/30. Nilai akhir: ${g.total}/100.
 ${det}
 
 Balas HANYA JSON: {"ringkasan":"...","saran_guru":"..."} (tanpa tanda kutip ganda di dalam teks).`;
@@ -378,7 +386,7 @@ export function parseRingkasan(text: string): { ringkasan: string | null; saran:
   const j = json(text);
   const ok = (v: unknown): string | null => {
     const r = String(v ?? "").replace(/\s+/g, " ").trim();
-    return r && sentences(r).length <= 2 && r.length <= 380 ? r : null;
+    return r && sentences(r).length <= 2 && r.length <= 380 && !/\d/.test(r) ? r : null; // tanpa angka (skor / nomor soal)
   };
   return { ringkasan: ok(j?.ringkasan), saran: ok(j?.saran_guru ?? j?.saran) };
 }
