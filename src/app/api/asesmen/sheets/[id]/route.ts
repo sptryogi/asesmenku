@@ -27,7 +27,7 @@ export const GET = guard(async (req: Request, ctx: Ctx) => {
 
 /** PATCH {program, answers?, scores?, regrade?, confirm?}: simpan jawaban hasil edit, nilai manual, nilai ulang AI, atau tandai sudah dicek. */
 export const PATCH = guard(async (req: Request, ctx: Ctx) => {
-  const b = (await req.json().catch(() => ({}))) as { program?: number; answers?: string[]; scores?: number[]; regrade?: boolean; fresh?: boolean; confirm?: boolean; use?: "list" | "scan" };
+  const b = (await req.json().catch(() => ({}))) as { program?: number; answers?: string[]; scores?: number[]; regrade?: boolean; reeval?: boolean; fresh?: boolean; confirm?: boolean; use?: "list" | "scan" };
   const p = await programOr404(b.program);
   if (!p) return fail("Program tidak ditemukan.", 404);
   let s = await sheetById(p.id, Number((await ctx.params).id));
@@ -96,7 +96,7 @@ export const PATCH = guard(async (req: Request, ctx: Ctx) => {
     const butir = s.grade.butir.map((x, i) => ({ ...x, skor: snap(b.scores![i]), tahan: false }));
     grade = { ...s.grade, butir, aspek: rebuildAspek(butir, s.grade.aspek), total: total(butir) };
   }
-  if (grade && (b.regrade || grade.total !== s.grade?.total || !grade.saranGuru)) { const rs = await makeRingkasan(s.name, s.level, grade); grade = { ...grade, ringkasan: rs.ringkasan, saranGuru: rs.saranGuru }; }
+  if (grade && (b.regrade || b.reeval || grade.total !== s.grade?.total || !grade.saranGuru)) { const rs = await makeRingkasan(s.name, s.level, grade); grade = { ...grade, ringkasan: rs.ringkasan, saranGuru: rs.saranGuru }; }
   if (b.confirm && grade) status = "dikonfirmasi";
   await updateSheet(s.id, { answers, grade, status, book, note, by });
   bg(async () => { const f = await sheetById(p.id, s.id); if (f) await syncSheet(p.name, f); }); // perbarui salinan di Drive

@@ -325,36 +325,54 @@ function kuatLemah(g: { butir: Butir[] }) {
   return { kuat: r.reduce((m, x) => (x.v > m.v ? x : m), r[0]).k, lemah: r.reduce((m, x) => (x.v < m.v ? x : m), r[0]).k };
 }
 
-/** Ringkasan cadangan (tanpa AI): kesimpulan tegas tanpa angka, 2 kalimat. */
+const KAT_ASPEK: Record<Kategori, string> = { baik: "sudah sangat baik", berkembang: "sedang berkembang", perhatian: "masih perlu perhatian" };
+const KAT_URUT: Kategori[] = ["baik", "berkembang", "perhatian"];
+
+/** Ringkasan hasil dari pemetaan kalimat menurut kategori nilai (tanpa angka, 2 kalimat). */
 export function ringkasanFallback(nama: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
   const n = firstName(nama);
   const kg = kategori("total", g.total);
-  const { kuat, lemah } = kuatLemah(g);
-  const kk = kategori(kuat, aspekRaw(g.butir, kuat)), kl = kategori(lemah, aspekRaw(g.butir, lemah));
-  const s1 = kg === "baik" ? `${n} menunjukkan hasil asesmen yang sangat baik.` : kg === "berkembang" ? `${n} menunjukkan hasil asesmen yang cukup baik dan masih berkembang.` : `${n} menunjukkan hasil asesmen yang masih perlu perhatian.`;
-  const s2 = kl === "baik" ? `Ketiga aspek sudah kuat dan perlu dipertahankan.`
-    : kuat === lemah || kk === kl ? `${ASPEK_LABEL[lemah]} dan aspek lainnya masih perlu terus dilatih.`
-    : `${ASPEK_LABEL[kuat]} sudah ${KAT_LOW[kk]}, tetapi ${ASPEK_LABEL[lemah].toLowerCase()} masih ${KAT_LOW[kl]}.`;
+  const s1 = kg === "baik" ? `${n} menunjukkan hasil asesmen yang sangat baik.` : kg === "berkembang" ? `${n} menunjukkan hasil asesmen yang cukup baik dan terus berkembang.` : `${n} menunjukkan hasil asesmen yang masih perlu perhatian dan pendampingan.`;
+  const kat = ASPEK_ORDER.map((k) => ({ k, c: kategori(k, aspekRaw(g.butir, k)) }));
+  const grup = KAT_URUT.map((c) => ({ c, nama: kat.filter((x) => x.c === c).map((x) => ASPEK_LABEL[x.k]) })).filter((x) => x.nama.length);
+  const gab = (xs: string[]) => (xs.length === 1 ? xs[0] : xs.length === 2 ? `${xs[0]} dan ${xs[1].toLowerCase()}` : `${xs[0]}, ${xs[1].toLowerCase()}, dan ${xs[2].toLowerCase()}`);
+  let s2: string;
+  if (grup.length === 1) s2 = `Ketiga aspek ${KAT_ASPEK[grup[0].c]}.`;
+  else s2 = grup.map((x, i) => `${i === 0 ? gab(x.nama) : (i === grup.length - 1 ? "sedangkan " : "") + gab(x.nama).toLowerCase()} ${KAT_ASPEK[x.c]}`).join(", ") + ".";
   return `${s1} ${s2}`;
 }
 
-/** Saran untuk guru cadangan (tanpa AI): 1 kalimat sesuai aspek terlemah, tanpa nomor soal. */
+const SARAN: Record<AspekKey, { berkembang: string; perhatian: string }> = {
+  substansi: {
+    berkembang: "Latih {n} membaca ulang bagian cerita sebelum menjawab agar jawabannya lebih tepat dan lengkap.",
+    perhatian: "Dampingi {n} membaca bacaan secara bertahap dan ajukan pertanyaan lisan tentang tokoh, tempat, dan kejadian sebelum menulis jawaban.",
+  },
+  tata_bahasa: {
+    berkembang: "Terangkan kembali penggunaan ejaan, huruf kapital, dan tanda baca, lalu latih {n} memeriksa tulisannya sendiri.",
+    perhatian: "Ajarkan ulang dasar tata bahasa (ejaan, huruf kapital, tanda baca, dan penyusunan kalimat) secara bertahap dengan latihan menulis kalimat pendek setiap hari.",
+  },
+  berpikir_kritis: {
+    berkembang: "Ajak {n} berdiskusi setelah membaca dan biasakan menyampaikan pendapat disertai alasan.",
+    perhatian: "Perbanyak diskusi dengan {n} tentang isi bacaan, dimulai dari pertanyaan sederhana seperti mengapa dan bagaimana, agar berani berpendapat.",
+  },
+};
+
+/** Saran untuk guru dari pemetaan kalimat: maksimal 2 aspek terlemah, tanpa angka dan tanpa nomor soal. */
 export function saranGuruFallback(nama: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
   const n = firstName(nama);
-  const { lemah } = kuatLemah(g);
-  if (kategori(lemah, aspekRaw(g.butir, lemah)) === "baik") return `Pertahankan capaian ${n} dengan bacaan yang lebih menantang dan diskusi tentang isi bacaan.`;
-  return lemah === "substansi"
-    ? `Latih ${n} membaca bacaan dengan lebih cermat dan menjawab pertanyaan sesuai isi cerita, lalu cocokkan jawabannya dengan teks.`
-    : lemah === "tata_bahasa"
-    ? `Terangkan kepada ${n} penggunaan ejaan, huruf kapital, dan tanda baca yang benar, lalu latih menulis kalimat dan memeriksanya kembali.`
-    : `Ajak ${n} berdiskusi setelah membaca dan biasakan menyampaikan pendapat beserta alasannya.`;
+  const lemah = ASPEK_ORDER.map((k) => ({ k, c: kategori(k, aspekRaw(g.butir, k)), v: pctAsp(g, k) }))
+    .filter((x) => x.c !== "baik")
+    .sort((p, q) => p.v - q.v)
+    .slice(0, 2);
+  if (!lemah.length) return `Pertahankan capaian ${n} dengan bacaan yang lebih menantang dan diskusi yang lebih mendalam.`;
+  return lemah.map((x) => SARAN[x.k][x.c as "berkembang" | "perhatian"].replace("{n}", n)).join(" ");
 }
 
 /** Pecah kalimat sederhana (untuk memeriksa jumlah kalimat ringkasan). */
 export const sentences = (t: string): string[] => t.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+(?=[A-Z"'])/).filter((x) => x.trim());
 
 /** Prompt ringkasan hasil + saran untuk guru (masing-masing maksimal 2 kalimat majemuk, tanpa angka skor / nomor soal). */
-export function ringkasanPrompt(nama: string, level: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }): string {
+export function ringkasanPrompt(nama: string, level: string, g: { butir: Butir[]; aspek: Record<AspekKey, Aspek>; total: number }, acuan?: { ringkasan: string; saran: string }): string {
   const sub = aspekRaw(g.butir, "substansi"), tb = aspekRaw(g.butir, "tata_bahasa"), bm = aspekRaw(g.butir, "berpikir_kritis");
   const L = (k: AspekKey | "total", v: number) => KAT_LABEL[kategori(k, v)];
   const det = ASPEK_ORDER.map((k) => `${ASPEK_LABEL[k]}: ` + g.butir.filter((b) => ASPEK_SOAL[k].includes(b.no)).map((b) => `${b.skor === 10 ? "benar/lengkap" : b.skor === 5 ? "sebagian/ada kekurangan" : "salah/kosong"}${b.komentar ? ` (${b.komentar})` : ""}`).join("; ")).join("\n");
@@ -372,6 +390,12 @@ Tulis:
 1. "ringkasan": kesimpulan tegas tentang hasil asesmen murid ini, MAKSIMAL 2 kalimat (boleh kalimat majemuk). JANGAN menyebut angka skor atau nilai; cukup sebut kategorinya (sangat baik / berkembang / perlu perhatian) dan aspek mana yang kuat dan mana yang perlu ditingkatkan.
 2. "saran_guru": saran untuk guru, MAKSIMAL 2 kalimat (boleh kalimat majemuk). JANGAN menyebut nomor soal atau angka. Sebut langsung aspek yang perlu dikuatkan dan kegiatan yang perlu dilakukan guru, misalnya melatih membaca cermat, banyak berdiskusi tentang isi bacaan, melatih menjawab dengan alasan, atau menerangkan bagian tata bahasa tertentu (ejaan, huruf kapital, tanda baca, imbuhan, kalimat efektif) sesuai kesalahan murid. Bila semua aspek sudah sangat baik, beri saran pengayaan.
 
+${acuan ? `ACUAN SUSUNAN KALIMAT (pemetaan baku menurut kategori nilai murid ini; jadikan pegangan isi dan urutannya):
+- Acuan ringkasan: ${acuan.ringkasan}
+- Acuan saran guru: ${acuan.saran}
+Rangkai ulang acuan itu menjadi kalimat yang mengalir dan alami. Pertahankan kategori, aspek, dan kegiatan yang disebut acuan, jangan menambah kategori atau informasi lain, dan jangan menyalin kata per kata bila bisa dirangkai lebih baik.
+` : ""}
+Setiap teks terdiri atas 2 kalimat majemuk (kalimat yang memuat penghubung seperti dan, tetapi, sedangkan, sehingga, agar, atau karena) supaya tidak terlalu singkat, namun tetap tegas dan padat.
 Aturan: kalimat tegas, jelas, lugas, tidak bertele-tele, tanpa kata bahasa tinggi, tidak menghakimi, hanya berdasarkan data di bawah (jangan menambah informasi). Gunakan nama murid pada ringkasan.
 
 DATA ASESMEN

@@ -64,15 +64,15 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
 
   // lembar yang dulu dinilai tanpa teks buku, padahal kini bukunya sudah ada di Pustaka
   const regradable = (items ?? []).filter((i) => i.graded && i.source === "ai" && missing !== null && !missing.includes(i.title));
-  async function regradeAll(list: Item[], fresh = false) {
+  async function regradeAll(list: Item[], fresh = false, reeval = false) {
     let fail = 0;
     for (let k = 0; k < list.length; k++) {
       setRg({ i: k + 1, n: list.length });
-      const r = await patch(`/api/asesmen/sheets/${list[k].id}`, { program: programId, regrade: true, ...(fresh ? { fresh: true } : {}) });
+      const r = await patch(`/api/asesmen/sheets/${list[k].id}`, { program: programId, ...(reeval ? { reeval: true } : { regrade: true }), ...(fresh ? { fresh: true } : {}) });
       if (!r.ok) fail++;
     }
     setRg(null);
-    setMsg({ kind: fail ? "warn" : "ok", text: `${list.length - fail} dari ${list.length} lembar selesai dinilai.` });
+    setMsg({ kind: fail ? "warn" : "ok", text: `${list.length - fail} dari ${list.length} lembar selesai ${reeval ? "dievaluasi ulang" : "dinilai"}.` });
     await load();
   }
 
@@ -107,6 +107,7 @@ export default function Hasil({ programId, week, refreshKey }: { programId: numb
           <a className="btn sm" href={dl("evaluasi")}>Semua evaluasi (PDF)</a>
           {!ro && toGrade.length > 0 && <button className="btn sm primary" style={{ marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm(`Nilai ${toGrade.length} lembar yang sudah dikoreksi?`) && regradeAll(toGrade)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : `Nilai semua yang sudah dikoreksi (${toGrade.length})`}</button>}
           {!ro && items.some((i) => i.graded) && <button className="btn sm" style={toGrade.length ? undefined : { marginLeft: "auto" }} disabled={!!rg} onClick={() => confirm("Nilai ulang SEMUA lembar yang sudah dinilai satu per satu dengan prompt penilaian terbaru? Skor lama tidak dikunci, jadi nilai bisa berubah.") && regradeAll(items.filter((i) => i.graded), true)}>{rg ? `Menilai ${rg.i}/${rg.n}…` : "Nilai ulang semua"}</button>}
+          {!ro && items.some((i) => i.graded) && <button className="btn sm" disabled={!!rg} title="Memperbarui ringkasan hasil dan saran guru tanpa mengubah nilai" onClick={() => confirm("Evaluasi ulang SEMUA lembar yang sudah dinilai? Nilai tidak berubah; hanya ringkasan hasil dan saran untuk guru yang dibuat ulang.") && regradeAll(items.filter((i) => i.graded), false, true)}>{rg ? "Memproses…" : "Evaluasi ulang semua"}</button>}
         </div>
         {rg && <div className="bar" style={{ marginTop: 8 }}><i style={{ width: `${Math.round(((rg.i - 1) / rg.n) * 100)}%` }} /></div>}
       </div>
