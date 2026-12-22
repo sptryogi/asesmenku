@@ -1,5 +1,5 @@
 import { enhanceScan } from "./enhance";
-import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, parseRingkasan, ringkasanFallback, ringkasanPrompt, saranGuruFallback, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
+import { assessPrompt, norm, ocrPrompt, parseAssessment, parseOcr, ringkasanFallback, saranGuruFallback, quoteFound, ASPEK_SOAL, type Assessment, type Key, type Ocr, type Prev } from "./assess";
 
 const MODEL = process.env.DEEPSEEK_MODEL || "deepseek-flash";
 const ENDPOINT = `${(process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com").replace(/\/+$/, "")}/chat/completions`;
@@ -103,11 +103,7 @@ export async function assessAnswers(level: string, title: string, keys: Key[], a
   return { ok: true, a, unverified };
 }
 
-/** Ringkasan hasil + saran guru. Pemetaan kalimat baku (menurut kategori nilai) dikirim ke AI sebagai acuan untuk dirangkai menjadi kalimat majemuk; bila AI gagal atau melanggar aturan (angka, >2 kalimat), dipakai kalimat pemetaan apa adanya. */
-export async function makeRingkasan(nama: string, level: string, g: Assessment): Promise<{ ringkasan: string; saranGuru: string }> {
-  const acuan = { ringkasan: ringkasanFallback(nama, g), saran: saranGuruFallback(nama, g) };
-  const r = await ask(ringkasanPrompt(nama, level, g, acuan), 700, MODEL, 30_000).catch(() => ({ ok: false as const, error: "timeout", text: "" }));
-  const ok = r.ok ? parseRingkasan(r.text) : { ringkasan: null, saran: null };
-  if (!ok.ringkasan || !ok.saran) console.error("Ringkasan/saran AI sebagian tidak dipakai, pakai pemetaan:", r.ok ? r.text.slice(0, 200) : r.error);
-  return { ringkasan: ok.ringkasan ?? acuan.ringkasan, saranGuru: ok.saran ?? acuan.saran };
+/** Ringkasan hasil + saran guru dari template kalimat baku menurut kategori nilai (tanpa AI). */
+export async function makeRingkasan(nama: string, _level: string, g: Assessment): Promise<{ ringkasan: string; saranGuru: string }> {
+  return { ringkasan: ringkasanFallback(nama, g), saranGuru: saranGuruFallback(nama, g) };
 }

@@ -68,8 +68,8 @@ export const docPenilaian = (i: DocInput) =>
   ]);
 
 // Ringkasan lama (4-6 kalimat, tanpa saran guru) tidak dipakai lagi; dibuat ulang saat dinilai ulang. Sementara dipakai versi singkat dari skor.
-export const ringkasanOf = (i: DocInput): string => (i.grade.saranGuru && i.grade.ringkasan?.trim()) || ringkasanFallback(i.name, i.grade);
-export const saranOf = (i: DocInput): string => i.grade.saranGuru?.trim() || saranGuruFallback(i.name, i.grade);
+export const ringkasanOf = (i: DocInput): string => ringkasanFallback(i.name, i.grade);
+export const saranOf = (i: DocInput): string => saranGuruFallback(i.name, i.grade);
 
 export function evaluasiLines(i: DocInput): { label: string; text: string }[] {
   const tahan = [...new Set(i.grade.butir.filter((b) => b.tahan).map((b) => b.no))];
