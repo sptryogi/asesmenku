@@ -16,15 +16,24 @@ const cid = () => tidy(process.env.GOOGLE_CLIENT_ID) ?? "";
 const csec = () => tidy(process.env.GOOGLE_CLIENT_SECRET) ?? "";
 type Cand = { src: "database" | "env"; v: string };
 let rt: { v: Cand[]; exp: number } | null = null;
+let dbErr = "";
+let driveTbl = false;
+/** Tabel khusus token Drive (terpisah dari ak_settings yang dipakai antrean dengan kolom berbeda). */
+async function ensureDriveTable(): Promise<void> {
+  if (driveTbl) return;
+  await (await db()).query(`CREATE TABLE IF NOT EXISTS ak_drive (key text PRIMARY KEY, val text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by text)`);
+  driveTbl = true;
+}
 /** Calon refresh token: hasil otorisasi di aplikasi (database) dan env GOOGLE_REFRESH_TOKEN. Keduanya dicoba bergantian. */
 async function refreshTokens(): Promise<Cand[]> {
   if (rt && rt.exp > Date.now()) return rt.v;
   const out: Cand[] = [];
   try {
-    const r = (await (await db()).query(`SELECT val FROM ak_settings WHERE key = 'gdrive_refresh_token'`)) as { val: string }[];
+    await ensureDriveTable();
+    const r = (await (await db()).query(`SELECT val FROM ak_drive WHERE key = 'refresh_token'`)) as { val: string }[];
     const v = tidy(r[0]?.val);
     if (v) out.push({ src: "database", v });
-  } catch { /* database belum siap: pakai env */ }
+  } catch (e) { dbErr = e instanceof Error ? e.message : String(e); }
   const e = tidy(process.env.GOOGLE_REFRESH_TOKEN);
   if (e && !out.some((x) => x.v === e)) out.push({ src: "env", v: e });
   rt = { v: out, exp: Date.now() + 20_000 };
@@ -32,7 +41,8 @@ async function refreshTokens(): Promise<Cand[]> {
 }
 /** Simpan refresh token hasil otorisasi di aplikasi (menggantikan env). */
 export async function saveRefreshToken(token: string, by: string): Promise<void> {
-  await (await db()).query(`INSERT INTO ak_settings (key, val, updated_by) VALUES ('gdrive_refresh_token', $1, $2) ON CONFLICT (key) DO UPDATE SET val = $1, updated_by = $2, updated_at = now()`, [token, by]);
+  await ensureDriveTable();
+  await (await db()).query(`INSERT INTO ak_drive (key, val, updated_by) VALUES ('refresh_token', $1, $2) ON CONFLICT (key) DO UPDATE SET val = $1, updated_by = $2, updated_at = now()`, [token, by]);
   rt = null; tok = null; stat = null;
 }
 let stat: { v: { ok: boolean; error?: string }; exp: number } | null = null;
@@ -92,7 +102,7 @@ async function token(): Promise<string> {
     errs.push(`token ${c.src}: ${j.error ?? r.status}`);
   }
   const hint = errs.some((x) => x.includes("unauthorized_client") || x.includes("invalid_client")) ? " Penyebab umum: token dibuat dengan Client ID berbeda dari GOOGLE_CLIENT_ID/SECRET di Vercel, atau Client ID/Secret salah/ada spasi. Klik Hubungkan Google Drive (memakai client yang sama)." : errs.some((x) => x.includes("invalid_grant")) ? " Token kedaluwarsa/dicabut; klik Hubungkan Google Drive." : "";
-  throw new Error(`Token Google gagal (${errs.join("; ")}).${hint}`);
+  throw new Error(`Token Google gagal (${errs.join("; ")}${dbErr ? `; database: ${dbErr.slice(0, 120)}` : ""}).${hint}`);
 }
 async function g(url: string, init: RequestInit = {}): Promise<Response> {
   let last: Response | null = null;
