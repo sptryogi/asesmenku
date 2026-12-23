@@ -316,78 +316,90 @@ export function nameOk(read: string, registered: string): boolean {
 const firstName = (n: string) => (n.trim().split(/\s+/)[0] || "Murid");
 const nomor = (xs: number[]) => (xs.length ? ` (terutama nomor ${xs.join(", ")})` : "");
 
-// ---------- Template kalimat baku (tanpa AI) ----------
+// ---------- Template kalimat baku (tanpa AI), redaksi dari draf yang disetujui ----------
+// Kata "murid" pada template diganti nama depan murid saat disusun.
 export const T_UMUM: Record<Kategori, string> = {
-  sangat_baik: "Secara keseluruhan, murid menunjukkan hasil asesmen yang sangat baik.",
-  baik: "Secara keseluruhan, murid menunjukkan hasil asesmen yang baik.",
-  sedang: "Secara keseluruhan, murid menunjukkan hasil asesmen yang cukup.",
-  kurang: "Secara keseluruhan, hasil asesmen murid masih perlu ditingkatkan.",
+  sangat_baik: "Secara keseluruhan, murid menunjukkan hasil asesmen yang sangat baik dengan kemampuan yang berkembang secara optimal.",
+  baik: "Secara keseluruhan, murid menunjukkan hasil asesmen yang baik dengan kemampuan yang sudah berkembang dan perlu terus ditingkatkan.",
+  sedang: "Secara keseluruhan, murid menunjukkan hasil asesmen yang cukup dengan beberapa kemampuan yang masih perlu diperkuat melalui latihan.",
+  kurang: "Secara keseluruhan, murid masih memerlukan pendampingan dan latihan lebih lanjut untuk meningkatkan kemampuan dalam mengerjakan asesmen tertulis.",
 };
-/** Frasa per aspek (tanpa kata "murid"), dirangkai menjadi satu kalimat majemuk dengan kata sambung. */
+/** Kalimat evaluasi per aspek (kalimat kedua ringkasan memakai bagian sebelum koma pertama dari tiap kalimat, lalu dirangkai dengan kata sambung). */
 export const T_ASPEK: Record<AspekKey, Record<Kategori, string>> = {
   substansi: {
-    sangat_baik: "memahami isi bacaan dan menemukan informasi penting dengan tepat",
-    baik: "memahami sebagian besar isi bacaan dan menemukan informasi yang relevan",
-    sedang: "cukup memahami isi bacaan namun belum menemukan seluruh informasi penting",
-    kurang: "masih kesulitan memahami isi bacaan dan menemukan informasi penting",
+    sangat_baik: "Pemahaman terhadap isi bacaan sudah sangat baik dan mampu menangkap informasi serta gagasan utama dengan tepat.",
+    baik: "Pemahaman terhadap isi bacaan sudah baik, meskipun masih dapat ditingkatkan dalam menemukan informasi dan mengembangkan jawaban.",
+    sedang: "Pemahaman terhadap isi bacaan cukup berkembang, tetapi masih perlu latihan dalam menemukan informasi penting dan menyusun jawaban yang lengkap.",
+    kurang: "Pemahaman terhadap isi bacaan masih perlu diperkuat melalui latihan membaca dan mengenali informasi penting dalam cerita.",
   },
   tata_bahasa: {
-    sangat_baik: "menulis kalimat dengan ejaan dan tanda baca yang tepat",
-    baik: "menulis kalimat dengan baik meski masih ada sedikit kesalahan",
-    sedang: "cukup mampu menulis kalimat namun masih keliru dalam ejaan dan tanda baca",
-    kurang: "masih kesulitan menulis kalimat sesuai kaidah",
+    sangat_baik: "Penggunaan tata bahasa sudah sangat baik dengan susunan kalimat yang jelas, tepat, dan mudah dipahami.",
+    baik: "Penggunaan tata bahasa sudah baik, meskipun masih terdapat beberapa bagian yang dapat diperbaiki agar kalimat lebih efektif.",
+    sedang: "Penggunaan tata bahasa cukup berkembang, tetapi masih perlu latihan dalam menyusun kalimat, memilih kata, dan menggunakan ejaan secara tepat.",
+    kurang: "Penggunaan tata bahasa masih perlu mendapat perhatian, terutama dalam menyusun kalimat yang utuh, menggunakan ejaan, dan menerapkan tanda baca.",
   },
   berpikir_kritis: {
-    sangat_baik: "mampu mengembangkan gagasan dan menjawab dengan pemikiran sendiri",
-    baik: "mampu menyampaikan pemikiran sendiri walau gagasannya masih perlu dikembangkan",
-    sedang: "mulai mampu mengembangkan gagasan namun masih perlu arahan",
-    kurang: "masih kesulitan menyampaikan gagasan secara mandiri",
+    sangat_baik: "Kemampuan berpikir mandiri sudah sangat baik, terlihat dari kemampuan mengembangkan gagasan dan menyampaikan jawaban berdasarkan pemikiran sendiri.",
+    baik: "Kemampuan berpikir mandiri sudah baik, meskipun masih dapat dikembangkan melalui penyampaian pendapat dan alasan yang lebih mendalam.",
+    sedang: "Kemampuan berpikir mandiri mulai berkembang, tetapi masih perlu didorong untuk mengembangkan gagasan dan menyampaikan alasan dengan lebih jelas.",
+    kurang: "Kemampuan berpikir mandiri masih perlu dilatih melalui kegiatan yang mendorong murid menyampaikan pendapat dan mengembangkan gagasan sendiri.",
   },
 };
 export const S_ASPEK: Record<AspekKey, Record<Kategori, string>> = {
   substansi: {
-    sangat_baik: "Berikan bacaan yang lebih sulit untuk melatih analisis murid.",
-    baik: "Latih murid menemukan dan menjelaskan informasi penting dalam bacaan dengan lebih lengkap.",
-    sedang: "Bimbing murid membaca ulang cerita untuk menemukan gagasan utama dan informasi penting.",
-    kurang: "Dampingi murid membaca teks sederhana untuk mengenali tokoh, peristiwa, dan informasi penting.",
+    sangat_baik: "Berikan bacaan dengan tingkat kompleksitas yang lebih tinggi dan pertanyaan yang mendorong murid menganalisis isi cerita secara lebih mendalam.",
+    baik: "Dorong murid membaca berbagai jenis bacaan dan berlatih menemukan informasi penting serta menyertakan bukti dari bacaan dalam jawabannya.",
+    sedang: "Bimbing murid membaca ulang cerita, mengidentifikasi gagasan utama, dan berlatih menjawab pertanyaan berdasarkan informasi yang terdapat dalam bacaan.",
+    kurang: "Dampingi murid membaca teks sederhana secara bertahap, kemudian latih mengenali tokoh, peristiwa, dan informasi penting melalui pertanyaan panduan.",
   },
   tata_bahasa: {
-    sangat_baik: "Berikan latihan menulis paragraf dengan variasi kalimat yang lebih beragam.",
-    baik: "Latih murid menulis paragraf yang runtut dan memeriksa ejaan serta tanda baca.",
-    sedang: "Latih murid menulis kalimat lengkap dengan huruf kapital dan tanda baca yang tepat.",
-    kurang: "Dampingi murid menulis kalimat sederhana dan kenalkan ejaan serta tanda baca dasar.",
+    sangat_baik: "Berikan latihan menyusun paragraf yang lebih kompleks dengan memperhatikan variasi kalimat, ketepatan pilihan kata, dan penggunaan tanda baca.",
+    baik: "Latih murid mengembangkan kalimat menjadi paragraf yang lebih runtut serta membiasakan pemeriksaan ejaan dan tanda baca setelah menulis.",
+    sedang: "Berikan latihan menyusun kalimat lengkap, memilih kata yang sesuai, serta menggunakan huruf kapital dan tanda baca dengan tepat.",
+    kurang: "Dampingi murid berlatih menyusun kalimat sederhana secara bertahap, mulai dari penggunaan subjek dan predikat hingga penerapan ejaan dan tanda baca dasar.",
   },
   berpikir_kritis: {
-    sangat_baik: "Berikan pertanyaan terbuka dan diskusi yang menantang untuk mengembangkan pemikiran murid.",
-    baik: "Ajak murid berdiskusi untuk melatih menyampaikan pendapat beserta alasannya.",
-    sedang: "Dorong murid menyampaikan pendapat dan alasan lewat diskusi sederhana.",
-    kurang: "Dampingi murid dengan pertanyaan pemantik agar berani menyampaikan gagasannya.",
+    sangat_baik: "Berikan pertanyaan terbuka dan kegiatan diskusi yang menantang agar murid semakin terampil mengembangkan gagasan, menyampaikan pendapat, dan memberikan alasan secara mandiri.",
+    baik: "Libatkan murid dalam diskusi dan kegiatan bertukar pendapat agar semakin terbiasa mengembangkan ide serta menyampaikan alasan berdasarkan pemikirannya sendiri.",
+    sedang: "Dorong murid mengikuti diskusi sederhana, menyampaikan pendapat, dan menjelaskan alasan atas jawabannya dengan bimbingan guru secara bertahap.",
+    kurang: "Berikan pendampingan melalui pertanyaan pemantik dan diskusi sederhana agar murid mulai berani mengemukakan pendapat serta mengembangkan gagasannya sendiri.",
   },
 };
 export const S_UMUM: Record<Kategori, string> = {
-  sangat_baik: "Pertahankan perkembangan murid dengan kegiatan membaca dan menulis yang lebih bervariasi.",
-  baik: "Lanjutkan latihan membaca dan menulis secara rutin untuk memperkuat kemampuan murid.",
-  sedang: "Berikan latihan rutin dengan pendampingan pada aspek yang masih lemah.",
-  kurang: "Berikan pendampingan intensif melalui latihan bertahap dan evaluasi berkala.",
+  sangat_baik: "Pertahankan perkembangan kemampuan murid melalui latihan membaca dan menulis yang lebih bervariasi serta kegiatan belajar yang menantang.",
+  baik: "Lanjutkan pembelajaran secara konsisten dengan memberikan latihan yang bervariasi untuk memperkuat kemampuan membaca, menulis, dan mengembangkan pemikiran mandiri.",
+  sedang: "Berikan pendampingan dan latihan secara rutin dengan memberikan perhatian lebih pada aspek yang masih perlu ditingkatkan agar kemampuan murid berkembang lebih merata.",
+  kurang: "Susun latihan bertahap dengan pendampingan lebih intensif, dimulai dari keterampilan dasar dan dilanjutkan dengan evaluasi berkala untuk memantau perkembangan murid.",
 };
 type GIn = { butir: Butir[]; total: number };
-
 const positif = (c: Kategori) => c === "sangat_baik" || c === "baik";
-const daftar = (xs: string[]) => (xs.length < 3 ? xs.join(" dan ") : `${xs.slice(0, -1).join(", ")}, dan ${xs[xs.length - 1]}`);
-/** Ringkasan hasil: tepat 2 kalimat. Kalimat 1 = nilai keseluruhan. Kalimat 2 = tiga aspek dilebur menjadi satu kalimat majemuk: aspek yang sudah baik (baik/sangat baik) dirangkai dengan "dan", aspek yang perlu ditingkatkan (sedang/kurang) dirangkai dengan "dan", dan kedua kelompok dihubungkan dengan "sedangkan". */
-export function ringkasanKat(total: number, kat: [Kategori, Kategori, Kategori]): string {
-  const f = ASPEK_ORDER.map((k, i) => ({ t: T_ASPEK[k][kat[i]], p: positif(kat[i]) }));
-  const pos = f.filter((x) => x.p).map((x) => x.t), neg = f.filter((x) => !x.p).map((x) => x.t);
-  const isi = pos.length && neg.length ? `${daftar(pos)}, sedangkan ${daftar(neg)}` : daftar(pos.length ? pos : neg);
-  return `${T_UMUM[kategori("total", total)]} Murid ${isi}.`;
-}
-export function ringkasanFallback(_nama: string, g: GIn): string {
-  return ringkasanKat(g.total, ASPEK_ORDER.map((k) => kategori(k, aspekRaw(g.butir, k))) as [Kategori, Kategori, Kategori]);
-}
+/** Nama depan murid (huruf awal kapital); "murid" bila nama kosong. */
+const sebut = (nama: string) => { const w = nama.trim().split(/\s+/)[0]; return w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : "murid"; };
+const ganti = (t: string, n: string) => t.replace(/\bmurid\b/g, n);
+const awalKecil = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
+/** Ringkasan hasil: tepat 2 kalimat. Kalimat 1 = nilai keseluruhan. Kalimat 2 = bagian utama (sebelum koma pertama) dari kalimat evaluasi substansi, tata bahasa, dan berpikir mandiri, dirangkai berurutan dengan kata sambung: "serta" bila kategorinya sama, "sementara" bila kategorinya berbeda tetapi sama-sama baik atau sama-sama perlu ditingkatkan, "sedangkan" bila satu baik dan satunya perlu ditingkatkan (bila kata sambung yang sama akan muncul dua kali berturut-turut, yang kedua diganti "namun" atau "serta"). */
+export function ringkasanKat(total: number, kat: [Kategori, Kategori, Kategori], nama = ""): string {
+  const n = sebut(nama);
+  const bagian = ASPEK_ORDER.map((k, i) => T_ASPEK[k][kat[i]].replace(/\.$/, "").split(",")[0]);
+  const conn = (x: Kategori, y: Kategori) => (x === y ? "serta" : positif(x) === positif(y) ? "sementara" : "sedangkan");
+  const c1 = conn(kat[0], kat[1]);
+  let c2 = conn(kat[1], kat[2]);
+  if (c2 === c1 && c1 !== "serta") c2 = c1 === "sedangkan" ? "namun" : "serta"; // hindari kata sambung yang sama dua kali berturut-turut
+  const isi = c1 === "serta" && c2 === "serta" ? `${bagian[0]}, ${awalKecil(bagian[1])}, serta ${awalKecil(bagian[2])}` : `${bagian[0]}, ${c1} ${awalKecil(bagian[1])}, ${c2} ${awalKecil(bagian[2])}`;
+  return `${ganti(T_UMUM[kategori("total", total)], n)} ${ganti(isi, n)}.`;
+}
 /** Saran untuk guru: tepat 4 kalimat (substansi, tata bahasa, berpikir mandiri, saran umum). */
-export function saranGuruFallback(_nama: string, g: GIn): string {
-  return [...ASPEK_ORDER.map((k) => S_ASPEK[k][kategori(k, aspekRaw(g.butir, k))]), S_UMUM[kategori("total", g.total)]].join(" ");
+export const saranKat = (kat: [Kategori, Kategori, Kategori], total: Kategori, nama = ""): string => {
+  const n = sebut(nama);
+  return [...ASPEK_ORDER.map((k, i) => S_ASPEK[k][kat[i]]), S_UMUM[total]].map((t) => ganti(t, n)).join(" ");
+};
+const katAspek = (g: GIn) => ASPEK_ORDER.map((k) => kategori(k, aspekRaw(g.butir, k))) as [Kategori, Kategori, Kategori];
+export function ringkasanFallback(nama: string, g: GIn): string {
+  return ringkasanKat(g.total, katAspek(g), nama);
+}
+export function saranGuruFallback(nama: string, g: GIn): string {
+  return saranKat(katAspek(g), kategori("total", g.total), nama);
 }
 
 /** Pecah kalimat sederhana (untuk memeriksa jumlah kalimat ringkasan). */
